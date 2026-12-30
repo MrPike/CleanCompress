@@ -7,8 +7,9 @@ cd "$(dirname "$0")"
 BUILD=$(mktemp -d ./build.XXXXXXXX)
 trap 'rm -rf "$BUILD"' EXIT
 APP="$BUILD/CleanCompress.app"
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
+cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 
 xcrun -sdk macosx swiftc -O -swift-version 6 \
