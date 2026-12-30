@@ -111,6 +111,16 @@ func expectCleanArchive(_ zipURL: URL, topLevel: String, label: String) {
 
 do {
     let defaults = ExclusionConfig.defaults().enabledPatterns
+    let timer = IdleQuit()
+    var quits = 0
+    timer.schedule(after: .milliseconds(20)) { quits += 1 }
+    timer.cancel()
+    try await Task.sleep(for: .milliseconds(50))
+    check(quits == 0, "a new request cancels the previous quit")
+    timer.schedule(after: .milliseconds(10)) { quits += 1 }
+    timer.schedule(after: .milliseconds(10)) { quits += 1 }
+    try await Task.sleep(for: .milliseconds(100))
+    check(quits == 1, "only the latest quit fires")
 
     do {
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -297,6 +307,22 @@ do {
         check(CleanZip.matches("中.txt", pattern: "?.txt"), "single Unicode character")
         check(CleanZip.matches("a[b]", pattern: "a[b]"), "literal brackets")
         check(!CleanZip.matches("ab", pattern: "a[b]"), "no bracket expansion")
+        let unreadable = root.appendingPathComponent("unreadable")
+        try Data("private".utf8).write(to: unreadable)
+        try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: unreadable.path)
+        defer { try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: unreadable.path) }
+        do {
+            _ = try CleanZip.createArchive(for: [unreadable, inputs[0]], excludedPatterns: [])
+            check(false, "reject unreadable inputs")
+        } catch { check(true, "reject unreadable inputs") }
+
+        let many = root.appendingPathComponent("many")
+        try fm.createDirectory(at: many, withIntermediateDirectories: false)
+        for i in 0..<650 {
+            try Data().write(to: many.appendingPathComponent(String(repeating: "a", count: 210) + String(i)))
+        }
+        let batched = try CleanZip.createArchive(for: [many], excludedPatterns: [])
+        check(Set(zipEntries(batched)).count == 651, "retain all entries across argument batches")
         let reserved = root.appendingPathComponent("reserved.zip")
         try fm.createSymbolicLink(atPath: reserved.path, withDestinationPath: "missing")
         let published = try CleanZip.publish(wildcard, in: root, stem: "reserved")

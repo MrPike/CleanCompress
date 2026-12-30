@@ -3,7 +3,30 @@ import SwiftUI
 import Foundation
 import UserNotifications
 
+@MainActor
+final class IdleQuit {
+    private var pending: Task<Void, Never>?
+
+    func cancel() {
+        pending?.cancel()
+        pending = nil
+    }
+
+    func schedule(after delay: Duration, action: @escaping @MainActor () -> Void) {
+        cancel()
+        pending = Task {
+            do {
+                try await Task.sleep(for: delay)
+            } catch { return }
+            guard !Task.isCancelled else { return }
+            action()
+        }
+    }
+}
+
+#if !TESTING
 @main
+#endif
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settings: SettingsStore?
@@ -11,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var progressPanel: NSPanel?
     private var launchedViaService = false
     private var isCompressing = false
-    private var pendingQuit: Task<Void, Never>?
+    private let pendingQuit = IdleQuit()
     private var notifications = 0
 
     static func main() {
@@ -59,7 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Finder service entry point
 
     @objc func cleanCompress(_ pboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>?) {
-        pendingQuit?.cancel()
+        pendingQuit.cancel()
         launchedViaService = true
         let urls = Self.fileURLs(from: pboard)
         guard !urls.isEmpty else {
@@ -97,7 +120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showAlert(title: "Clean Compress", message: "A compression is already in progress.")
             return
         }
-        pendingQuit?.cancel()
+        pendingQuit.cancel()
         let patterns: [String]
         do {
             try settings?.flush()
@@ -130,7 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Settings window
 
     func showSettings() {
-        pendingQuit?.cancel()
+        pendingQuit.cancel()
         if settingsWindow == nil {
             let store = SettingsStore()
             settings = store
@@ -226,11 +249,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func quitIfHeadless(delay: TimeInterval) {
-        pendingQuit?.cancel()
-        pendingQuit = Task { [weak self] in
-            do {
-                try await Task.sleep(for: .seconds(delay))
-            } catch { return }
+        pendingQuit.schedule(after: .seconds(delay)) { [weak self] in
             guard let self, !isCompressing, notifications == 0,
                   settingsWindow?.isVisible != true else { return }
             NSApp.terminate(nil)
