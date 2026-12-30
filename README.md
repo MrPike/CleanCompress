@@ -17,6 +17,12 @@ archive.
 - Add your own patterns, or toggle/delete the defaults, in the app's settings
   window (open `CleanCompress.app`, or click its Dock icon while it runs).
 
+## Requirements
+
+- macOS 14 or later. The supplied shell build targets Apple silicon (ARM64).
+- Building requires Swift 6 and the macOS 26 SDK or later for the optional glass controls.
+- The app uses the system ZIP utility. No third-party packages are required.
+
 ## Install
 
 1. Build the app (see below) or use a prebuilt `CleanCompress.app`.
@@ -25,6 +31,10 @@ archive.
    the menu item works whether or not the app is running (macOS launches it on
    demand when you use the menu item).
 4. Right-click a file or folder in Finder → **Clean Compress**.
+
+The bundle ID is `im.pike.cleancompress`. When upgrading from an earlier build,
+replace the old app and launch the new copy once. The settings path is unchanged.
+macOS may ask for notification permission again.
 
 If the menu item doesn't appear, log out and back in once (macOS caches the
 Services registry), or re-register manually:
@@ -46,16 +56,21 @@ your own Mac. To distribute it, sign with your own Developer ID.
 
 ## Tests
 
-`bash Tests/run_tests.sh` builds a standalone harness and runs 53 checks
-against a junk-filled fixture: exclusions at every depth, tricky filenames
-that must be kept (`normal._file.txt`, `foo.DS_Store`, dotfiles), archive
-naming, multi-select combined archives, mixed-parent selections, and custom
-pattern add/remove behavior.
+`bash Tests/run_tests.sh` builds a standalone Swift 6 harness. It checks archive
+contents, byte-for-byte extraction, unusual names, symlinks, missing and
+unreadable files, exclusions, duplicate names, large selections, settings
+persistence and delayed termination. Run it as a regular user.
+
+For a manual Finder check, compress a folder, then start a second compression
+immediately. Confirm both archives open, Finder reveals each result and the app
+stays open until the second job finishes. On first use, allow notifications
+and check the first completion message arrives.
 
 ## Pattern syntax
 
 Patterns match file and folder **names** at any depth. Wildcards: `*` (any
-sequence) and `?` (single character). Examples:
+sequence) and `?` (single character). Matching is case-sensitive. Wildcards
+stay within one name. Other characters are literal.
 
 | Pattern | Excludes |
 | --- | --- |
@@ -74,21 +89,27 @@ Restore Defaults.
 The app declares a macOS **Service** (`NSServices` in `Resources/Info.plist`)
 titled "Clean Compress" that accepts file and folder selections
 (`NSSendFileTypes: public.item`). When you pick it in Finder, macOS launches
-the app if needed and hands it the selected paths; the app then runs
-`/usr/bin/zip -r` with `-x` exclusion patterns generated from your pattern
-list. This is the same mechanism behind menu items like "New Terminal at
-Folder" and "Send to Bear", so the item appears directly in the context menu
-— no Finder-extension enabling in System Settings required.
+the app if needed and hands it the selected paths.
 
-After a menu invocation the app shows a small progress panel, reveals the
-finished `.zip` in Finder, posts a notification (permission asked once), and
-quits itself again if no window is open.
+Clean Compress checks each name before descending into a folder. It passes
+literal paths to `/usr/bin/zip -q -MM -nw -y` in batches and preserves symlinks.
+If all selected items are excluded, the app reports this without creating a ZIP.
+A missing or unreadable input or invalid settings file stops compression.
+
+Selections from different folders are staged in a temporary directory. Duplicate
+names gain a number before the extension, e.g. `report 2.pdf`. The archive goes
+beside the first selection. The app publishes a completed ZIP using an exclusive
+rename, retrying with a numbered name if the destination is taken.
+
+The app shows a progress panel, reveals the ZIP in Finder and posts a
+notification if authorised. It quits once idle if the settings window is closed.
 
 ## Project layout
 
 ```
 CleanCompress/
 ├── Sources/
+│   ├── AtomBanner.swift         settings artwork
 │   ├── CleanCompressApp.swift   app lifecycle, Finder service entry point, UI
 │   ├── CleanZip.swift           zip engine (exclusions, naming, staging)
 │   ├── ExclusionConfig.swift    pattern list + JSON persistence
