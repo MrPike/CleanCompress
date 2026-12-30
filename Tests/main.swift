@@ -189,6 +189,19 @@ do {
     check(received == [example], "hand Finder selections from the XPC queue to the main actor")
 
     let defaults = ExclusionConfig.defaults().enabledPatterns
+    var untitledFirst = LaunchState()
+    untitledFirst.requestSettings()
+    check(untitledFirst.automaticSettings, "normal launch requests settings")
+    check(untitledFirst.receiveSelection() && !untitledFirst.automaticSettings,
+          "a Finder launch withdraws pending or visible automatic settings")
+    var finderFirst = LaunchState()
+    check(!finderFirst.receiveSelection(), "a Finder launch starts without settings")
+    finderFirst.requestSettings()
+    check(!finderFirst.automaticSettings, "ignore an untitled open after a selection")
+    var intentional = LaunchState()
+    intentional.requestSettings()
+    intentional.keepSettings()
+    check(!intentional.receiveSelection(), "preserve a deliberately open settings window")
     let timer = IdleQuit()
     var quits = 0
     timer.schedule(after: .milliseconds(20)) { quits += 1 }

@@ -24,11 +24,32 @@ final class IdleQuit {
     }
 }
 
+// Only the automatic launch window may be withdrawn by a Finder request.
+struct LaunchState {
+    private(set) var automaticSettings = false
+    private(set) var receivedSelection = false
+
+    mutating func requestSettings() {
+        if !receivedSelection { automaticSettings = true }
+    }
+
+    mutating func keepSettings() {
+        automaticSettings = false
+    }
+
+    mutating func receiveSelection() -> Bool {
+        receivedSelection = true
+        defer { automaticSettings = false }
+        return automaticSettings
+    }
+}
+
 #if !TESTING
 @main
 #endif
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var launch = LaunchState()
     private var settings: SettingsStore?
     private var settingsWindow: NSWindow?
     private var progressPanel: NSPanel?
@@ -55,13 +76,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // AppKit sends an untitled open for a normal launch and openURLs for Finder.
     func applicationOpenUntitledFile(_ sender: NSApplication) -> Bool {
-        if !isCompressing { showSettings() }
+        launch.requestSettings()
+        // Let AppKit finish dispatching the launch event before presenting Settings.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, launch.automaticSettings, !isCompressing else { return }
+            showSettings()
+        }
         return true
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        launch.keepSettings()
         if !isCompressing { showSettings() }
         return false
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        // Keep a normal Settings window when the user switches back to Finder.
+        launch.keepSettings()
+    }
+
+    private func beginSelection() {
+        pendingQuit.cancel()
+        if launch.receiveSelection() { settingsWindow?.orderOut(nil) }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -69,6 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             quitIfHeadless(delay: 0.5)
             return
         }
+        beginSelection()
         guard let files = FinderRequest.consume(id) else {
             showAlert(title: "Finder selection unavailable", message: "Select the items again or use Services → Clean Compress.")
             quitIfHeadless(delay: 0.5)
@@ -93,7 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Finder service entry point
 
     @objc func cleanCompress(_ pboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>?) {
-        pendingQuit.cancel()
+        beginSelection()
         let urls = Self.fileURLs(from: pboard)
         guard !urls.isEmpty else {
             showAlert(title: "Clean Compress", message: "No files or folders were found in the selection.")
