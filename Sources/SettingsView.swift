@@ -9,6 +9,7 @@ private typealias ViewState<Value> = SwiftUI.State<Value>
 final class SettingsStore: ObservableObject {
     @Published var config: ExclusionConfig {
         didSet {
+            guard !needsRepair else { return }
             dirty = true
             pending?.cancel()
             pending = Task { [weak self] in
@@ -24,21 +25,35 @@ final class SettingsStore: ObservableObject {
         }
     }
     @Published var message: String?
+    @Published private(set) var needsRepair = false
+    private let file: URL
     private var dirty = false
     private var pending: Task<Void, Never>?
 
-    init() {
+    init(file: URL = ExclusionConfig.fileURL) {
+        self.file = file
         do {
-            config = try ExclusionConfig.load()
+            config = try ExclusionConfig.load(from: file)
         } catch {
-            config = ExclusionConfig(patterns: [])
-            message = "Could not read exclusions. Repair exclusions.json or restore defaults. " + error.localizedDescription
+            config = .defaults()
+            needsRepair = true
+        }
+    }
+
+    func repair(restoreDefaults: Bool) {
+        do {
+            let repaired = try restoreDefaults ? ExclusionConfig.defaults() : ExclusionConfig.load(from: file)
+            if restoreDefaults { try repaired.save(to: file) }
+            config = repaired
+            needsRepair = false
+        } catch {
+            message = "Could not repair exclusions. " + error.localizedDescription
         }
     }
 
     func flush() throws {
         guard dirty else { return }
-        try config.save()
+        try config.save(to: file)
         dirty = false
     }
 }
@@ -47,6 +62,7 @@ struct SettingsView: View {
     @ObservedObject var store: SettingsStore
     @ViewState private var finderEnabled = FIFinderSyncController.isExtensionEnabled
     @ViewState private var newPattern = ""
+    @ViewState private var scrollTarget: UUID?
 
     private var isEmptyInput: Bool {
         newPattern.trimmingCharacters(in: .whitespaces).isEmpty
@@ -86,12 +102,26 @@ struct SettingsView: View {
                         .font(.headline)
                     Spacer()
                     Button("Restore Defaults") {
-                        store.config = .defaults()
+                        if store.needsRepair {
+                            store.repair(restoreDefaults: true)
+                        } else {
+                            store.config = .defaults()
+                        }
                     }
                     .buttonStyle(.link)
                     .font(.callout)
                 }
                 .padding(.horizontal, 5)
+
+                if store.needsRepair {
+                    HStack {
+                        Text("Showing defaults. Repair exclusions.json and retry, or restore defaults to resume compression.")
+                            .font(.callout)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button("Retry") { store.repair(restoreDefaults: false) }
+                    }
+                    .padding(.horizontal, 5)
+                }
 
                 VStack(spacing: 0) {
                     patterns
@@ -107,6 +137,7 @@ struct SettingsView: View {
                     Divider().padding(.horizontal, 14)
                     inputBar.padding(12)
                 }
+                .disabled(store.needsRepair)
                 .background(.background.opacity(reduceTransparency ? 1 : 0.58))
                 .clipShape(.rect(cornerRadius: 22))
                 .overlay {
@@ -177,11 +208,15 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .onChange(of: store.config.patterns.count) { old, new in
-                guard new > old, let id = store.config.patterns.last?.id else { return }
+            .task(id: scrollTarget) {
+                guard let id = scrollTarget else { return }
+                // Let List lay out the new row. A later addition cancels this task.
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                guard !Task.isCancelled, store.config.patterns.last?.id == id else { return }
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
                     proxy.scrollTo(id, anchor: .bottom)
                 }
+                scrollTarget = nil
             }
         }
     }
@@ -227,7 +262,9 @@ struct SettingsView: View {
     private func addPattern() {
         let trimmed = newPattern.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        store.config.patterns.append(ExclusionConfig.Pattern(value: trimmed))
+        let pattern = ExclusionConfig.Pattern(value: trimmed)
+        store.config.patterns.append(pattern)
+        scrollTarget = pattern.id
         newPattern = ""
     }
 }

@@ -212,6 +212,18 @@ do {
         check((try? ExclusionConfig.load(from: file)) == edited, "replace settings atomically")
         try Data("{".utf8).write(to: file)
         check((try? ExclusionConfig.load(from: file)) == nil, "reject corrupt settings")
+        let store = SettingsStore(file: file)
+        check(store.needsRepair && store.config.enabledPatterns == defaults, "preview defaults on corrupt settings")
+        try store.flush()
+        check((try? Data(contentsOf: file)) == Data("{".utf8), "preserve corrupt file until repair")
+        try edited.save(to: file)
+        store.repair(restoreDefaults: false)
+        check(!store.needsRepair && store.config == edited, "reload manually repaired settings")
+        try Data("{".utf8).write(to: file)
+        let reset = SettingsStore(file: file)
+        reset.repair(restoreDefaults: true)
+        check(!reset.needsRepair && (try? ExclusionConfig.load(from: file).enabledPatterns) == defaults,
+              "explicitly restore and save defaults")
         do {
             try edited.save(to: file.appendingPathComponent("invalid"))
             check(false, "report unwritable destination")
