@@ -2,13 +2,14 @@ import Foundation
 import Darwin
 
 enum CleanZipError: LocalizedError {
-    case noItems, allExcluded
+    case noItems, allExcluded, noArchivableItems
     case failed(String)
 
     var errorDescription: String? {
         switch self {
         case .noItems: return "No files or folders were selected."
         case .allExcluded: return "All selected items match exclusion rules."
+        case .noArchivableItems: return "The selection contains only sockets or named pipes."
         case .failed(let message): return "Compression failed: \(message)"
         }
     }
@@ -41,6 +42,11 @@ enum CleanZip {
         return pattern[j...].allSatisfy { $0 == "*" }
     }
 
+    static func shouldSkip(mode: mode_t) -> Bool {
+        let type = mode & S_IFMT
+        return type == S_IFIFO || type == S_IFSOCK
+    }
+
     static func createArchive(for items: [URL], excludedPatterns: [String]) throws -> URL {
         guard let first = items.first else { throw CleanZipError.noItems }
         let parent = first.deletingLastPathComponent()
@@ -51,35 +57,20 @@ enum CleanZip {
         let selected = items.filter { !excluded($0.lastPathComponent) }
         guard !selected.isEmpty else { throw CleanZipError.allExcluded }
 
-        let work = parent.appendingPathComponent(".CleanCompress-\(UUID())")
-        try fm.createDirectory(at: work, withIntermediateDirectories: false,
-                               attributes: [.posixPermissions: 0o700])
+        // Keep unfinished archives in system-managed storage on the destination volume.
+        let work = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                              appropriateFor: parent, create: true)
         defer { try? fm.removeItem(at: work) }
+        var workInfo = stat()
+        guard lstat(work.path, &workInfo) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
         let archive = work.appendingPathComponent("result.zip")
-        var base = parent
-        var names = selected.map(\.lastPathComponent)
-        if selected.contains(where: { $0.deletingLastPathComponent().path != parent.path }) {
-            base = fm.temporaryDirectory.appendingPathComponent("CleanCompress-\(UUID())")
+        let mixed = selected.contains { $0.deletingLastPathComponent().path != parent.path }
+        let base = mixed ? work.appendingPathComponent("inputs") : parent
+        if mixed {
             try fm.createDirectory(at: base, withIntermediateDirectories: false,
                                    attributes: [.posixPermissions: 0o700])
-        }
-        let staging = base == parent ? nil : base
-        defer { if let staging { try? fm.removeItem(at: staging) } }
-        if let staging {
-            for (index, item) in selected.enumerated() {
-                let original = item.lastPathComponent as NSString
-                var number = 1
-                while true {
-                    do {
-                        try fm.copyItem(at: item, to: staging.appendingPathComponent(names[index]))
-                        break
-                    } catch CocoaError.fileWriteFileExists {
-                        number += 1
-                        let suffix = original.pathExtension.isEmpty ? "" : "." + original.pathExtension
-                        names[index] = "\(original.deletingPathExtension) \(number)\(suffix)"
-                    }
-                }
-            }
         }
 
         // Bound argv size and pass literal paths, including embedded newlines.
@@ -91,23 +82,52 @@ enum CleanZip {
             paths.removeAll(keepingCapacity: true)
             bytes = 0
         }
-        func visit(_ path: String) throws {
-            let url = base.appendingPathComponent(path)
-            let type = try fm.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType
-            guard type == .typeDirectory || type == .typeRegular || type == .typeSymbolicLink else {
+        func visit(_ url: URL, as path: String) throws {
+            // Inspect each source before staging so a FIFO can never block a copy.
+            var info = stat()
+            guard lstat(url.path, &info) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            // The selection may itself contain the system temporary directory.
+            if info.st_dev == workInfo.st_dev && info.st_ino == workInfo.st_ino { return }
+            let type = info.st_mode & S_IFMT
+            if shouldSkip(mode: info.st_mode) { return }
+            guard type == S_IFDIR || type == S_IFREG || type == S_IFLNK else {
                 throw CleanZipError.failed("Unsupported item: \(path)")
+            }
+            if mixed {
+                let destination = base.appendingPathComponent(path)
+                if type == S_IFDIR {
+                    try fm.createDirectory(at: destination, withIntermediateDirectories: false)
+                } else {
+                    try fm.copyItem(at: url, to: destination)
+                }
             }
             paths.append("./" + path)
             bytes += path.utf8.count + 16
             if bytes >= 128 * 1024 { try flush() }
-            if type == .typeDirectory {
+            if type == S_IFDIR {
                 for child in try fm.contentsOfDirectory(atPath: url.path) where !excluded(child) {
-                    try visit(path + "/" + child)
+                    try visit(url.appendingPathComponent(child), as: path + "/" + child)
                 }
             }
         }
-        for name in names { try visit(name) }
+        for item in selected {
+            let original = item.lastPathComponent as NSString
+            var name = item.lastPathComponent
+            if mixed {
+                var number = 1
+                var info = stat()
+                while lstat(base.appendingPathComponent(name).path, &info) == 0 {
+                    number += 1
+                    let suffix = original.pathExtension.isEmpty ? "" : "." + original.pathExtension
+                    name = "\(original.deletingPathExtension) \(number)\(suffix)"
+                }
+            }
+            try visit(item, as: name)
+        }
         try flush()
+        guard fm.fileExists(atPath: archive.path) else { throw CleanZipError.noArchivableItems }
         return try publish(archive, in: parent, stem: stem)
     }
 

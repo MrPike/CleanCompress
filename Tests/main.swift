@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 import FinderSync
 import AppKit
 
@@ -228,6 +229,44 @@ do {
             try edited.save(to: file.appendingPathComponent("invalid"))
             check(false, "report unwritable destination")
         } catch { check(true, "report unwritable destination") }
+    }
+
+    check(!CleanZip.matches(".ds_store", pattern: ".DS_Store"), "case-sensitive default exclusions")
+    do {
+        let root = URL(fileURLWithPath: "/tmp/CC-\(UUID())")
+        let folder = root.appendingPathComponent("Folder")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let file = folder.appendingPathComponent(".ds_store")
+        try Data("keep".utf8).write(to: file)
+        let pipe = folder.appendingPathComponent("pipe")
+        guard mkfifo(pipe.path, 0o600) == 0 else { throw POSIXError(.EIO) }
+        let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
+        defer { close(descriptor) }
+        var socketInfo = stat()
+        check(fstat(descriptor, &socketInfo) == 0 && CleanZip.shouldSkip(mode: socketInfo.st_mode),
+              "recognise Unix sockets before staging")
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
+        let socketPath = folder.appendingPathComponent("socket").path.utf8
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: socketPath) }
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(descriptor, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        if bound != 0 { print("SKIP  Socket binding unavailable: \(errno)") }
+        let single = try CleanZip.createArchive(for: [folder], excludedPatterns: defaults)
+        check(Set(zipEntries(single)) == ["Folder/", "Folder/.ds_store"], "skip special files and keep different case")
+        let mixed = try CleanZip.createArchive(for: [folder, file], excludedPatterns: defaults)
+        check(Set(zipEntries(mixed)) == ["Folder/", "Folder/.ds_store", ".ds_store"], "skip special files before staging")
+        do {
+            _ = try CleanZip.createArchive(for: [pipe], excludedPatterns: [])
+            check(false, "reject a FIFO-only selection")
+        } catch CleanZipError.noArchivableItems {
+            check(true, "reject a FIFO-only selection")
+        }
     }
 
     // 1. Single folder -> <name>.zip beside the original, junk stripped.

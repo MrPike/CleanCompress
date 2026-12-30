@@ -109,9 +109,14 @@ the app if needed and hands it the selected paths.
 Clean Compress checks each name before descending into a folder. It passes
 literal paths to `/usr/bin/zip -q -MM -nw -y` in batches and preserves symlinks.
 If all selected items are excluded, the app reports this without creating a ZIP.
-A missing or unreadable input or invalid settings file stops compression.
+Sockets and named pipes are skipped. Selecting only these items produces an
+error. A missing or unreadable input or invalid settings file stops compression.
+If settings cannot be read, the window previews the defaults. Repair the JSON
+and choose **Retry**, or choose **Restore Defaults** to replace it.
 
-Selections from different folders are staged in a temporary directory. Duplicate
+The unfinished ZIP and any mixed-folder staging files use a system-managed
+temporary directory on the destination volume. The app removes it on exit from
+the operation. After a crash, the system can reclaim it later. Duplicate
 names gain a number before the extension, e.g. `report 2.pdf`. The archive goes
 beside the first selection. The app publishes a completed ZIP using an exclusive
 rename, retrying with a numbered name if the destination is taken.
