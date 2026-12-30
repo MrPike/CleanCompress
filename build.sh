@@ -4,13 +4,14 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-APP=CleanCompress.app
-rm -rf "$APP"
+BUILD=$(mktemp -d ./build.XXXXXXXX)
+trap 'rm -rf "$BUILD"' EXIT
+APP="$BUILD/CleanCompress.app"
 mkdir -p "$APP/Contents/MacOS"
 
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 
-xcrun -sdk macosx swiftc -O -swift-version 5 \
+xcrun -sdk macosx swiftc -O -swift-version 6 \
     -target arm64-apple-macos14.0 \
     -module-name CleanCompress \
     -o "$APP/Contents/MacOS/CleanCompress" \
@@ -25,4 +26,14 @@ xcrun -sdk macosx swiftc -O -swift-version 5 \
     -framework UserNotifications
 
 codesign -f -s - "$APP"
-echo "Built $APP"
+codesign --verify --strict "$APP"
+if [[ -e CleanCompress.app ]]; then
+    mv CleanCompress.app "$BUILD/previous.app"
+fi
+if ! mv "$APP" CleanCompress.app; then
+    if [[ -e "$BUILD/previous.app" ]]; then
+        mv "$BUILD/previous.app" CleanCompress.app || trap - EXIT
+    fi
+    exit 1
+fi
+echo "Built CleanCompress.app"

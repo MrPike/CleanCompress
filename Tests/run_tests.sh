@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 BUILD=$(mktemp -d)
 trap 'rm -rf "$BUILD"' EXIT
 
-xcrun -sdk macosx swiftc -swift-version 5 \
+xcrun -sdk macosx swiftc -swift-version 6 \
     -o "$BUILD/cleanzip_tests" \
     Tests/main.swift \
     Sources/CleanZip.swift \

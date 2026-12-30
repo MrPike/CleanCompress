@@ -7,6 +7,7 @@ let fm = FileManager.default
 var failures = 0
 var checks = 0
 
+@MainActor
 func check(_ condition: Bool, _ label: String) {
     checks += 1
     if condition {
@@ -43,6 +44,7 @@ func zipEntries(_ zipURL: URL) -> [String] {
 
 /// Creates a folder tree full of Mac junk plus legit files (some with
 /// tricky names that must NOT be excluded).
+@MainActor
 func makeFixture(named name: String = "TestFolder") throws -> (root: URL, folder: URL) {
     let root = fm.temporaryDirectory.appendingPathComponent("CleanCompressTests-\(UUID().uuidString)")
     let folder = root.appendingPathComponent(name)
@@ -85,6 +87,7 @@ func makeFixture(named name: String = "TestFolder") throws -> (root: URL, folder
     return (root, folder)
 }
 
+@MainActor
 func expectCleanArchive(_ zipURL: URL, topLevel: String, label: String) {
     let entries = zipEntries(zipURL)
     let expected = [
