@@ -49,6 +49,8 @@ final class FinderMenu: FIFinderSync {
     @MainActor private static func openInApp(_ urls: [URL]) {
         let app = Self.hostURL(for: Bundle.main.bundleURL)
         let configuration = NSWorkspace.OpenConfiguration()
+        configuration.promptsUserIfNeeded = false
+        configuration.allowsRunningApplicationSubstitution = false
         configuration.activates = false
         configuration.addsToRecentItems = false
         NSWorkspace.shared.open(urls, withApplicationAt: app, configuration: configuration) { _, error in
@@ -56,6 +58,8 @@ final class FinderMenu: FIFinderSync {
                 DispatchQueue.main.async {
                     let alert = NSAlert(error: error)
                     alert.messageText = "Could not open Clean Compress"
+                    let failure = error as NSError
+                    alert.informativeText = "\(failure.localizedDescription) (\(failure.domain) \(failure.code))\n\nTry Services → Clean Compress."
                     alert.runModal()
                 }
             }
