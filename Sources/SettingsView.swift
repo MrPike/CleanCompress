@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import FinderSync
 
 // Use the property wrapper across SwiftUI SDK versions.
 private typealias ViewState<Value> = SwiftUI.State<Value>
@@ -44,6 +45,7 @@ final class SettingsStore: ObservableObject {
 
 struct SettingsView: View {
     @ObservedObject var store: SettingsStore
+    @ViewState private var finderEnabled = FIFinderSyncController.isExtensionEnabled
     @ViewState private var newPattern = ""
 
     private var isEmptyInput: Bool {
@@ -61,9 +63,18 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Text("Clean Compress")
                             .font(.system(size: 23, weight: .bold, design: .rounded))
-                        Text("Right-click in Finder to create a ZIP.")
+                        Text(finderEnabled ? "Right-click in Finder to create a ZIP." : "Available in Finder under Services.")
                             .foregroundStyle(.secondary)
                             .font(.callout)
+                        Button {
+                            FIFinderSyncController.showExtensionManagementInterface()
+                        } label: {
+                            Label(finderEnabled ? "Finder menu enabled" : "Enable Finder menu…",
+                                  systemImage: finderEnabled ? "checkmark.circle.fill" : "arrow.up.right.square")
+                        }
+                        .font(.callout)
+                        .buttonStyle(.link)
+                        .help("Manage the Clean Compress extension in System Settings")
                     }
                     .padding(.leading, 28)
                 }
@@ -128,6 +139,9 @@ struct SettingsView: View {
                 }
             }
             .ignoresSafeArea()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            finderEnabled = FIFinderSyncController.isExtensionEnabled
         }
         .alert("Exclusion settings", isPresented: Binding(
             get: { store.message != nil },
