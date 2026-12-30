@@ -33,8 +33,8 @@ func zipEntries(_ zipURL: URL) -> [String] {
     let pipe = Pipe()
     process.standardOutput = pipe
     try? process.run()
-    process.waitUntilExit()
     let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
     return String(data: data, encoding: .utf8)?
         .split(separator: "\n")
         .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -218,6 +218,67 @@ do {
             threw = true
         }
         check(threw, "empty selection: throws an error")
+    }
+    do {
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+        let names = ["-m", "-j", "中文 'file' \".txt", "line\nbreak", "*.txt", "empty", "other.txt"]
+        let inputs = names.map { root.appendingPathComponent($0) }
+        for (index, file) in inputs.enumerated() {
+            try Data(repeating: UInt8(index), count: index == 5 ? 0 : 512).write(to: file)
+        }
+        let empty = root.appendingPathComponent("empty dir")
+        try fm.createDirectory(at: empty, withIntermediateDirectories: false)
+        let link = root.appendingPathComponent("link")
+        let broken = root.appendingPathComponent("broken")
+        try fm.createSymbolicLink(atPath: link.path, withDestinationPath: "-m")
+        try fm.createSymbolicLink(atPath: broken.path, withDestinationPath: "absent")
+        let archive = try CleanZip.createArchive(for: inputs + [empty, link, broken], excludedPatterns: defaults)
+        let output = root.appendingPathComponent("extracted")
+        let unzip = Process()
+        unzip.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        unzip.arguments = ["-qq", "-^", archive.path, "-d", output.path]
+        try unzip.run()
+        unzip.waitUntilExit()
+        check(unzip.terminationStatus == 0, "extract archive")
+        for (index, file) in inputs.enumerated() {
+            let expected = Data(repeating: UInt8(index), count: index == 5 ? 0 : 512)
+            check((try? Data(contentsOf: file)) == expected, "original intact \(index)")
+            check((try? Data(contentsOf: output.appendingPathComponent(names[index]))) == expected,
+                  "round trip \(index)")
+        }
+        check(fm.fileExists(atPath: output.appendingPathComponent("empty dir").path), "empty directory")
+        for file in [link, broken] {
+            let target = try fm.destinationOfSymbolicLink(atPath: file.path)
+            check((try? fm.destinationOfSymbolicLink(atPath: output.appendingPathComponent(file.lastPathComponent).path)) == target, "preserve link")
+        }
+        let absent = root.appendingPathComponent("missing")
+        let before = try Data(contentsOf: archive)
+        for selection in [[inputs[0], absent], [inputs[0]]] {
+            do {
+                _ = try CleanZip.createArchive(for: selection, excludedPatterns: selection.count == 1 ? ["*"] : [])
+                check(false, "reject incomplete or empty selection")
+            } catch { check(true, "reject incomplete or empty selection") }
+        }
+        check((try? Data(contentsOf: archive)) == before, "previous archive unchanged")
+        check(!fm.fileExists(atPath: root.appendingPathComponent("Archive 2.zip").path), "no partial archive")
+        let duplicate = output.appendingPathComponent("other.txt")
+        try Data("second".utf8).write(to: duplicate)
+        let combined = try CleanZip.createArchive(for: [inputs.last!, duplicate], excludedPatterns: [])
+        check(Set(zipEntries(combined)) == ["other.txt", "other 2.txt"], "disambiguate duplicate names")
+        let folder = root.appendingPathComponent("cache")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        try Data().write(to: folder.appendingPathComponent("output.tmp"))
+        let wildcard = try CleanZip.createArchive(for: [folder], excludedPatterns: ["ca*.tmp"])
+        check(zipEntries(wildcard).contains("cache/output.tmp"), "wildcards stay within names")
+        check(CleanZip.matches("中.txt", pattern: "?.txt"), "single Unicode character")
+        check(CleanZip.matches("a[b]", pattern: "a[b]"), "literal brackets")
+        check(!CleanZip.matches("ab", pattern: "a[b]"), "no bracket expansion")
+        let reserved = root.appendingPathComponent("reserved.zip")
+        try fm.createSymbolicLink(atPath: reserved.path, withDestinationPath: "missing")
+        let published = try CleanZip.publish(wildcard, in: root, stem: "reserved")
+        check(published.lastPathComponent == "reserved 2.zip", "preserve dangling destination link")
     }
 } catch {
     print("HARNESS ERROR: \(error)")
