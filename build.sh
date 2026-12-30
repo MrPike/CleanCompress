@@ -35,9 +35,9 @@ xcrun -sdk macosx swiftc -O -swift-version 6 \
     -application-extension -parse-as-library -Xlinker -e -Xlinker _NSExtensionMain \
     -o "$EXT/Contents/MacOS/FinderExtension" FinderExtension/FinderMenu.swift Sources/FinderRequest.swift
 
-codesign -f -s - --entitlements FinderExtension/FinderExtension.entitlements "$EXT"
+codesign -f --options runtime -s - --entitlements FinderExtension/FinderExtension.entitlements "$EXT"
 codesign --verify --strict "$EXT"
-codesign -f -s - "$APP"
+codesign -f --options runtime -s - "$APP"
 codesign --verify --strict "$APP"
 if [[ -e CleanCompress.app ]]; then
     mv CleanCompress.app "$BUILD/previous.app"
