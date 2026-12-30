@@ -109,6 +109,25 @@ func expectCleanArchive(_ zipURL: URL, topLevel: String, label: String) {
 do {
     let defaults = ExclusionConfig.defaults().enabledPatterns
 
+    do {
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        let file = root.appendingPathComponent("patterns.json")
+        let initial = try ExclusionConfig.load(from: file)
+        check(initial.enabledPatterns == defaults, "missing settings use defaults")
+        var edited = initial
+        try initial.save(to: file)
+        edited.patterns[0].enabled = false
+        try edited.save(to: file)
+        check((try? ExclusionConfig.load(from: file)) == edited, "replace settings atomically")
+        try Data("{".utf8).write(to: file)
+        check((try? ExclusionConfig.load(from: file)) == nil, "reject corrupt settings")
+        do {
+            try edited.save(to: file.appendingPathComponent("invalid"))
+            check(false, "report unwritable destination")
+        } catch { check(true, "report unwritable destination") }
+    }
+
     // 1. Single folder -> <name>.zip beside the original, junk stripped.
     do {
         let (root, folder) = try makeFixture()

@@ -1,9 +1,50 @@
 import SwiftUI
 import AppKit
 
+// Use the property wrapper across SwiftUI SDK versions.
+private typealias ViewState<Value> = SwiftUI.State<Value>
+
+@MainActor
+final class SettingsStore: ObservableObject {
+    @Published var config: ExclusionConfig {
+        didSet {
+            dirty = true
+            pending?.cancel()
+            pending = Task { [weak self] in
+                do {
+                    try await Task.sleep(for: .milliseconds(350))
+                    try self?.flush()
+                } catch is CancellationError {
+                    return
+                } catch {
+                    self?.message = "Could not save exclusions. " + error.localizedDescription
+                }
+            }
+        }
+    }
+    @Published var message: String?
+    private var dirty = false
+    private var pending: Task<Void, Never>?
+
+    init() {
+        do {
+            config = try ExclusionConfig.load()
+        } catch {
+            config = ExclusionConfig(patterns: [])
+            message = "Could not read exclusions. Repair exclusions.json or restore defaults. " + error.localizedDescription
+        }
+    }
+
+    func flush() throws {
+        guard dirty else { return }
+        try config.save()
+        dirty = false
+    }
+}
+
 struct SettingsView: View {
-    @State private var config = ExclusionConfig.load()
-    @State private var newPattern = ""
+    @ObservedObject var store: SettingsStore
+    @ViewState private var newPattern = ""
 
     private var isEmptyInput: Bool {
         newPattern.trimmingCharacters(in: .whitespaces).isEmpty
@@ -53,9 +94,10 @@ struct SettingsView: View {
                             Color.clear
                                 .frame(height: 30)
                                 .listRowInsets(EdgeInsets())
-                            ForEach(config.patterns.indices, id: \.self) { index in
-                                PatternRow(pattern: $config.patterns[index]) {
-                                    config.patterns.remove(at: index)
+                            ForEach($store.config.patterns) { $pattern in
+                                let id = pattern.id
+                                PatternRow(pattern: $pattern) {
+                                    store.config.patterns.removeAll { $0.id == id }
                                 }
                                 .listRowInsets(EdgeInsets(top: 7, leading: 14, bottom: 7, trailing: 14))
                             }
@@ -72,11 +114,11 @@ struct SettingsView: View {
                                                           bottomTrailingRadius: 0, topTrailingRadius: 16))
                         // When a pattern is added, scroll it into view (centered,
                         // so it lands clear of the floating glass bar).
-                        .onChange(of: config.patterns.count) { oldCount, newCount in
-                            guard newCount > oldCount else { return }
+                        .onChange(of: store.config.patterns.count) { oldCount, newCount in
+                            guard newCount > oldCount, let id = store.config.patterns.last?.id else { return }
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                                 withAnimation(.easeOut(duration: 0.25)) {
-                                    proxy.scrollTo(newCount - 1, anchor: .center)
+                                    proxy.scrollTo(id, anchor: .center)
                                 }
                             }
                         }
@@ -103,7 +145,7 @@ struct SettingsView: View {
                         .frame(maxHeight: .infinity, alignment: .top)
                         .allowsHitTesting(false)
 
-                    if config.patterns.isEmpty {
+                    if store.config.patterns.isEmpty {
                         Text("No exclusions — every file is included")
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -130,7 +172,7 @@ struct SettingsView: View {
                 HStack {
                     Spacer()
                     Button("Restore Defaults") {
-                        config = ExclusionConfig.defaults()
+                        store.config = ExclusionConfig.defaults()
                     }
                     .buttonStyle(.borderless)
                     .foregroundStyle(.tint)
@@ -143,8 +185,13 @@ struct SettingsView: View {
         }
         .frame(minWidth: 540, idealWidth: 580, maxWidth: .infinity,
                minHeight: 450, idealHeight: 500, maxHeight: .infinity)
-        .onChange(of: config) { _, _ in
-            try? config.save()
+        .alert("Exclusion settings", isPresented: Binding(
+            get: { store.message != nil },
+            set: { if !$0 { store.message = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(store.message ?? "")
         }
     }
 
@@ -201,7 +248,7 @@ struct SettingsView: View {
     private func addPattern() {
         let trimmed = newPattern.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
-        config.patterns.append(ExclusionConfig.Pattern(value: trimmed))
+        store.config.patterns.append(ExclusionConfig.Pattern(value: trimmed))
         newPattern = ""
     }
 }
@@ -209,7 +256,7 @@ struct SettingsView: View {
 private struct PatternRow: View {
     @Binding var pattern: ExclusionConfig.Pattern
     var onDelete: () -> Void
-    @State private var isHovering = false
+    @ViewState private var isHovering = false
 
     var body: some View {
         HStack(spacing: 10) {

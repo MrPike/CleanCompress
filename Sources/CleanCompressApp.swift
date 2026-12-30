@@ -4,7 +4,9 @@ import Foundation
 import UserNotifications
 
 @main
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var settings: SettingsStore?
     private var settingsWindow: NSWindow?
     private var progressPanel: NSPanel?
     private var launchedViaService = false
@@ -37,6 +39,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showSettings()
         return true
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        do {
+            try settings?.flush()
+            return .terminateNow
+        } catch {
+            let alert = NSAlert(error: error)
+            alert.messageText = "Could not save exclusions"
+            alert.addButton(withTitle: "Keep Editing")
+            alert.addButton(withTitle: "Quit Without Saving")
+            return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+        }
     }
 
     // MARK: - Finder service entry point
@@ -82,8 +97,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showAlert(title: "Clean Compress", message: "A compression is already in progress.")
             return
         }
+        let patterns: [String]
+        do {
+            try settings?.flush()
+            patterns = try ExclusionConfig.load().enabledPatterns
+        } catch {
+            showAlert(title: "Check exclusion settings", message: error.localizedDescription)
+            quitIfHeadless(delay: 0.5)
+            return
+        }
         isCompressing = true
-        let patterns = ExclusionConfig.load().enabledPatterns
         showProgress()
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = Result { try CleanZip.createArchive(for: urls, excludedPatterns: patterns) }
@@ -108,7 +131,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func showSettings() {
         if settingsWindow == nil {
-            let hosting = NSHostingController(rootView: SettingsView())
+            let store = SettingsStore()
+            settings = store
+            let hosting = NSHostingController(rootView: SettingsView(store: store))
             let window = NSWindow(contentViewController: hosting)
             window.title = "Clean Compress"
             // Modern frameless look: traffic lights float over the content,
