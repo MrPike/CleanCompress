@@ -129,6 +129,18 @@ do {
     let plugin = host.appendingPathComponent("Contents/PlugIns/FinderExtension.appex", isDirectory: true)
     check(FinderMenu.hostURL(for: plugin).path == host.path, "open the containing app")
 
+    // Exercise the Objective-C entry point on a worker, as Finder does.
+    let received = await withCheckedContinuation { (result: CheckedContinuation<[URL], Never>) in
+        DispatchQueue.global().async {
+            let menu = FinderMenu(selection: { [example] }, open: { urls in
+                MainActor.assertIsolated()
+                result.resume(returning: urls)
+            })
+            _ = menu.perform(#selector(FinderMenu.compress(_:)), with: nil)
+        }
+    }
+    check(received == [example], "hand Finder selections from the XPC queue to the main actor")
+
     let defaults = ExclusionConfig.defaults().enabledPatterns
     let timer = IdleQuit()
     var quits = 0

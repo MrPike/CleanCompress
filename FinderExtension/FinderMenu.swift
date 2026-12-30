@@ -2,14 +2,28 @@ import AppKit
 import FinderSync
 
 final class FinderMenu: FIFinderSync {
+    private nonisolated let selection: @Sendable () -> [URL]?
+    private nonisolated let open: @MainActor @Sendable ([URL]) -> Void
+
     override init() {
+        selection = { FIFinderSyncController.default().selectedItemURLs() }
+        open = { Self.openInApp($0) }
         super.init()
         FIFinderSyncController.default().directoryURLs = [URL(fileURLWithPath: "/", isDirectory: true)]
     }
 
+    #if TESTING
+    init(selection: @escaping @Sendable () -> [URL]?,
+         open: @escaping @MainActor @Sendable ([URL]) -> Void) {
+        self.selection = selection
+        self.open = open
+        super.init()
+    }
+    #endif
+
     override func menu(for menuKind: FIMenuKind) -> NSMenu? {
         guard menuKind == .contextualMenuForItems else { return nil }
-        return Self.makeMenu(for: menuKind, selection: FIFinderSyncController.default().selectedItemURLs())
+        return Self.makeMenu(for: menuKind, selection: selection())
     }
 
     static func makeMenu(for kind: FIMenuKind, selection: [URL]?) -> NSMenu? {
@@ -26,8 +40,13 @@ final class FinderMenu: FIFinderSync {
         bundle.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     }
 
-    @IBAction func compress(_ sender: NSMenuItem) {
-        guard let urls = FIFinderSyncController.default().selectedItemURLs(), !urls.isEmpty else { return }
+    // Finder invokes actions on its XPC queue. Read the selection before returning.
+    @objc nonisolated func compress(_ sender: Any?) {
+        guard let urls = selection(), !urls.isEmpty else { return }
+        Task { @MainActor [open] in open(urls) }
+    }
+
+    @MainActor private static func openInApp(_ urls: [URL]) {
         let app = Self.hostURL(for: Bundle.main.bundleURL)
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = false
