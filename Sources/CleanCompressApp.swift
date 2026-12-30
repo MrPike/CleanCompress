@@ -167,8 +167,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.titleVisibility = .hidden
             window.isMovableByWindowBackground = true
             window.isReleasedWhenClosed = false
-            window.contentMinSize = NSSize(width: 540, height: 440)
-            window.setContentSize(NSSize(width: 580, height: 500))
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            window.contentMinSize = NSSize(width: 540, height: 450)
+            window.setContentSize(NSSize(width: 580, height: 570))
             window.center()
             settingsWindow = window
         }
