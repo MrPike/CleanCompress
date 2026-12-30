@@ -140,6 +140,10 @@ do {
     let files = [example, URL(fileURLWithPath: "/Users/Shared/中文 name\nsecond line.txt")]
     check(FinderMenu.paths(for: files) == files.map(\.path), "preserve multiple paths and line breaks")
     check(FinderMenu.paths(for: [example, URL(string: "https://example.org")!]) == nil, "reject mixed input")
+    let host = URL(fileURLWithPath: "/Applications/Clean Compress.app", isDirectory: true)
+    let plugin = host.appendingPathComponent("Contents/PlugIns/FinderExtension.appex", isDirectory: true)
+    check(FinderMenu.containingApp(for: plugin)?.path == host.path, "target the containing app by path")
+    check(FinderMenu.containingApp(for: example) == nil, "reject unexpected extension layouts")
     let registrations = metadata?["CFBundleURLTypes"] as? [[String: Any]]
     check((registrations?.first?["CFBundleURLSchemes"] as? [String]) == [FinderRequest.scheme], "register Finder launches")
     let now = Date()

@@ -48,8 +48,18 @@ final class FinderMenu: FIFinderSync {
         Task { @MainActor [open] in open(urls) }
     }
 
+    static func containingApp(for plugin: URL) -> URL? {
+        let plugins = plugin.deletingLastPathComponent()
+        let contents = plugins.deletingLastPathComponent()
+        let app = contents.deletingLastPathComponent()
+        guard plugin.pathExtension == "appex", plugins.lastPathComponent == "PlugIns",
+              contents.lastPathComponent == "Contents", app.pathExtension == "app" else { return nil }
+        return app
+    }
+
     @MainActor private static func sendSelection(_ urls: [URL]) {
-        guard let request = FinderRequest(urls: urls), request.publish() else {
+        guard let app = containingApp(for: Bundle.main.bundleURL),
+              let request = FinderRequest(urls: urls), request.publish() else {
             invokeService(urls)
             return
         }
@@ -59,10 +69,11 @@ final class FinderMenu: FIFinderSync {
             FinderRequest.discard(id)
         }
         let configuration = NSWorkspace.OpenConfiguration()
+        configuration.allowsRunningApplicationSubstitution = false
         configuration.activates = false
         configuration.addsToRecentItems = false
         configuration.promptsUserIfNeeded = false
-        NSWorkspace.shared.open(request.url, configuration: configuration) { _, error in
+        NSWorkspace.shared.open([request.url], withApplicationAt: app, configuration: configuration) { _, error in
             guard error != nil else { return }
             Task { @MainActor in
                 if let pending = FinderRequest.consume(id) { invokeService(pending) }
