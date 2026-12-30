@@ -1,6 +1,7 @@
 .git-local/
 *.app/
 build/
+build.*/
 DerivedData/
 xcuserdata/
 *.xcuserstate
