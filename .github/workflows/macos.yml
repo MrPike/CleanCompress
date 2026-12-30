@@ -1,0 +1,45 @@
+name: macOS build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Test
+        run: bash Tests/run_tests.sh
+      - name: Build and verify
+        run: |
+          bash build.sh
+          codesign --verify --deep --strict CleanCompress.app
+      - name: Package the Apple silicon test build
+        if: github.event_name != 'pull_request'
+        run: |
+          mkdir package
+          cp LICENSE package/
+          mv CleanCompress.app package/
+          ditto -c -k --norsrc package CleanCompress-arm64.zip
+          ditto -x -k CleanCompress-arm64.zip unpacked
+          codesign --verify --deep --strict unpacked/CleanCompress.app
+          shasum -a 256 CleanCompress-arm64.zip > CleanCompress-arm64.zip.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name != 'pull_request'
+        with:
+          name: CleanCompress-arm64-test
+          path: |
+            CleanCompress-arm64.zip
+            CleanCompress-arm64.zip.sha256
+          if-no-files-found: error
+          retention-days: 14

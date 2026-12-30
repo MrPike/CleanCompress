@@ -61,6 +61,18 @@ The app is signed ad-hoc ("Sign to Run Locally") — fine for personal use on
 your own Mac. For direct distribution, sign the extension and then the app
 with your Developer ID, enable the hardened runtime and notarise the release.
 
+## Automated builds
+
+GitHub Actions runs the tests and builds the app on pull requests, pushes to
+`main`, tags starting with `v` and manual runs. For a test build, open a
+successful push or manual run under **Actions → macOS build** and download
+**CleanCompress-arm64-test**. It contains the zipped app, the MIT licence and
+a SHA-256 checksum. Artefacts expire after 14 days.
+
+These Apple silicon builds are ad hoc signed and use the hardened runtime.
+They are not Developer ID signed or notarised. macOS may block downloaded
+copies. Build from source for local use.
+
 ## Tests
 
 `bash Tests/run_tests.sh` builds a standalone Swift 6 harness. It checks archive
@@ -96,10 +108,11 @@ Restore Defaults.
 ## How it works
 
 The sandboxed Finder Sync extension (`im.pike.cleancompress.finder`) registers
-the filesystem root for menu coverage. It sends a one-use request ID to the app.
-The selected paths stay on a separate pasteboard for up to a minute while the
-app starts. The app consumes the selection on arrival. Opening the app normally
-shows Settings. The extension falls back to Services if it cannot start the app.
+the filesystem root for menu coverage. It opens a one-use request URL explicitly
+in its containing app. The URL carries a random ID. Selected paths travel on a
+separate named pasteboard and are cleared on receipt. Requests expire after
+60 seconds. This local handoff does not authenticate the sender or encrypt
+paths. The extension falls back to Services if it cannot start the app.
 
 The app declares a macOS **Service** (`NSServices` in `Resources/Info.plist`)
 titled "Clean Compress" that accepts file and folder selections
@@ -124,25 +137,12 @@ rename, retrying with a numbered name if the destination is taken.
 The app shows a progress panel, reveals the ZIP in Finder and posts a
 notification if authorised. It quits once idle if the settings window is closed.
 
-## Project layout
-
-```
-CleanCompress/
-├── Sources/
-│   ├── AtomBanner.swift         settings artwork
-│   ├── CleanCompressApp.swift   app lifecycle, Finder service entry point, UI
-│   ├── CleanZip.swift           zip engine (exclusions, naming, staging)
-│   ├── ExclusionConfig.swift    pattern list + JSON persistence
-│   └── SettingsView.swift       SwiftUI settings window
-├── FinderExtension/             Finder Sync menu, metadata and entitlements
-├── Resources/Info.plist         app metadata + NSServices declaration
-├── CleanCompress.xcodeproj/     app and Finder extension targets
-├── build.sh                     swiftc-only build
-└── Tests/                       standalone test harness (run_tests.sh)
-```
-
 ## Uninstall
 
 Delete `CleanCompress.app` from `/Applications` (or `~/Applications`) and,
 optionally, `~/Library/Application Support/CleanCompress/`. Log out and back in
 to clear the menu item from Finder's cache.
+
+## Licence
+
+[MIT](LICENSE) © 2026 Matt Pike.
