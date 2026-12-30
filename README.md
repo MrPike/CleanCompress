@@ -96,10 +96,10 @@ Restore Defaults.
 ## How it works
 
 The sandboxed Finder Sync extension (`im.pike.cleancompress.finder`) registers
-the filesystem root for menu coverage. Both Finder commands use the same
-macOS Service. The extension calls `NSPerformService` with the selected paths on
-a separate pasteboard, leaving the clipboard untouched. Keep **Clean Compress**
-enabled in **System Settings → Keyboard → Keyboard Shortcuts → Services**.
+the filesystem root for menu coverage. It sends a one-use request ID to the app.
+The selected paths stay on a separate pasteboard for up to a minute while the
+app starts. The app consumes the selection on arrival. Opening the app normally
+shows Settings. The extension falls back to Services if it cannot start the app.
 
 The app declares a macOS **Service** (`NSServices` in `Resources/Info.plist`)
 titled "Clean Compress" that accepts file and folder selections

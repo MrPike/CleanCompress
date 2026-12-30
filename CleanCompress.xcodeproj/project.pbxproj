@@ -8,6 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		CC0000000000000000000034 /* AtomBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0000000000000000000025 /* AtomBanner.swift */; };
+		CC0000000000000000000036 /* FinderRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0000000000000000000027 /* FinderRequest.swift */; };
+		CC0000000000000000000037 /* FinderRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0000000000000000000027 /* FinderRequest.swift */; };
 		CC0000000000000000000030 /* CleanCompressApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0000000000000000000020 /* CleanCompressApp.swift */; };
 		CC0000000000000000000031 /* CleanZip.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0000000000000000000021 /* CleanZip.swift */; };
 		CC0000000000000000000032 /* ExclusionConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0000000000000000000022 /* ExclusionConfig.swift */; };
@@ -20,6 +22,7 @@
 /* Begin PBXFileReference section */
 		CC0000000000000000000003 /* CleanCompress.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CleanCompress.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		CC0000000000000000000025 /* AtomBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AtomBanner.swift; sourceTree = "<group>"; };
+		CC0000000000000000000027 /* FinderRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinderRequest.swift; sourceTree = "<group>"; };
 		CC0000000000000000000020 /* CleanCompressApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CleanCompressApp.swift; sourceTree = "<group>"; };
 		CC0000000000000000000021 /* CleanZip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CleanZip.swift; sourceTree = "<group>"; };
 		CC0000000000000000000022 /* ExclusionConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExclusionConfig.swift; sourceTree = "<group>"; };
@@ -77,6 +80,7 @@
 			isa = PBXGroup;
 			children = (
 				CC0000000000000000000025 /* AtomBanner.swift */,
+				CC0000000000000000000027 /* FinderRequest.swift */,
 				CC0000000000000000000020 /* CleanCompressApp.swift */,
 				CC0000000000000000000021 /* CleanZip.swift */,
 				CC0000000000000000000022 /* ExclusionConfig.swift */,
@@ -192,6 +196,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				CC0000000000000000000034 /* AtomBanner.swift in Sources */,
+				CC0000000000000000000036 /* FinderRequest.swift in Sources */,
 				CC0000000000000000000030 /* CleanCompressApp.swift in Sources */,
 				CC0000000000000000000031 /* CleanZip.swift in Sources */,
 				CC0000000000000000000032 /* ExclusionConfig.swift in Sources */,
@@ -199,7 +204,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		FE0000000000000000000008 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (FE0000000000000000000006,); runOnlyForDeploymentPostprocessing = 0; };
+		FE0000000000000000000008 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (FE0000000000000000000006, CC0000000000000000000037,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
@@ -242,7 +247,7 @@
 			buildSettings = {
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Resources/Info.plist;
@@ -264,7 +269,7 @@
 			buildSettings = {
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;

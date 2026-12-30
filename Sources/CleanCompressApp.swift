@@ -32,7 +32,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settings: SettingsStore?
     private var settingsWindow: NSWindow?
     private var progressPanel: NSPanel?
-    private var receivedSelection = false
     private var isCompressing = false
     private let pendingQuit = IdleQuit()
     private var notifications = 0
@@ -44,26 +43,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         withExtendedLifetime(delegate) { app.run() }
     }
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        // Register this delegate as the provider for the "Clean Compress"
-        // service: the modern servicesProvider property, the legacy port
-        // registration (name must match NSPortName in Info.plist), then
-        // refresh the system services menu.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Register before AppKit dispatches the initial request.
         NSApp.servicesProvider = self
         NSRegisterServicesProvider(self, "CleanCompress")
-        NSUpdateDynamicServices()
+    }
 
-        // A Finder service invocation delivers its request immediately after
-        // launch. Only show the settings window for regular (user) launches.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            guard let self = self, !self.receivedSelection else { return }
-            self.showSettings()
-        }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSUpdateDynamicServices()
+    }
+
+    // AppKit sends an untitled open for a normal launch and openURLs for Finder.
+    func applicationOpenUntitledFile(_ sender: NSApplication) -> Bool {
+        if !isCompressing { showSettings() }
+        return true
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showSettings()
-        return true
+        if !isCompressing { showSettings() }
+        return false
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard urls.count == 1, let id = FinderRequest.identifier(for: urls[0]) else {
+            quitIfHeadless(delay: 0.5)
+            return
+        }
+        guard let files = FinderRequest.consume(id) else {
+            showAlert(title: "Finder selection unavailable", message: "Select the items again or use Services → Clean Compress.")
+            quitIfHeadless(delay: 0.5)
+            return
+        }
+        compress(files)
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -83,7 +94,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func cleanCompress(_ pboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>?) {
         pendingQuit.cancel()
-        receivedSelection = true
         let urls = Self.fileURLs(from: pboard)
         guard !urls.isEmpty else {
             showAlert(title: "Clean Compress", message: "No files or folders were found in the selection.")
@@ -166,6 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
             window.isMovableByWindowBackground = true
+            window.isRestorable = false
             window.isReleasedWhenClosed = false
             window.isOpaque = false
             window.backgroundColor = .clear

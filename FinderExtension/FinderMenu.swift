@@ -7,7 +7,7 @@ final class FinderMenu: FIFinderSync {
 
     override init() {
         selection = { FIFinderSyncController.default().selectedItemURLs() }
-        open = { Self.invokeService($0) }
+        open = { Self.sendSelection($0) }
         super.init()
         FIFinderSyncController.default().directoryURLs = [URL(fileURLWithPath: "/", isDirectory: true)]
     }
@@ -46,6 +46,28 @@ final class FinderMenu: FIFinderSync {
     @objc nonisolated func compress(_ sender: Any?) {
         guard let urls = selection(), !urls.isEmpty else { return }
         Task { @MainActor [open] in open(urls) }
+    }
+
+    @MainActor private static func sendSelection(_ urls: [URL]) {
+        guard let request = FinderRequest(urls: urls), request.publish() else {
+            invokeService(urls)
+            return
+        }
+        // Keep the selection alive across a cold launch. The receiver normally releases it.
+        let id = request.id
+        DispatchQueue.main.asyncAfter(deadline: .now() + FinderRequest.lifetime) {
+            FinderRequest.discard(id)
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = false
+        configuration.addsToRecentItems = false
+        configuration.promptsUserIfNeeded = false
+        NSWorkspace.shared.open(request.url, configuration: configuration) { _, error in
+            guard error != nil else { return }
+            Task { @MainActor in
+                if let pending = FinderRequest.consume(id) { invokeService(pending) }
+            }
+        }
     }
 
     @MainActor static func invokeService(
