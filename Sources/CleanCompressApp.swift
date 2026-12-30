@@ -32,7 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settings: SettingsStore?
     private var settingsWindow: NSWindow?
     private var progressPanel: NSPanel?
-    private var launchedViaService = false
+    private var receivedSelection = false
     private var isCompressing = false
     private let pendingQuit = IdleQuit()
     private var notifications = 0
@@ -56,7 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // A Finder service invocation delivers its request immediately after
         // launch. Only show the settings window for regular (user) launches.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            guard let self = self, !self.launchedViaService else { return }
+            guard let self = self, !self.receivedSelection else { return }
             self.showSettings()
         }
     }
@@ -79,11 +79,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    // Finder opens the selection in this app without changing file associations.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard !urls.isEmpty, urls.allSatisfy({ $0.isFileURL && $0.path != "/" }) else { return }
+        receivedSelection = true
+        compress(urls)
+    }
+
     // MARK: - Finder service entry point
 
     @objc func cleanCompress(_ pboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>?) {
         pendingQuit.cancel()
-        launchedViaService = true
+        receivedSelection = true
         let urls = Self.fileURLs(from: pboard)
         guard !urls.isEmpty else {
             showAlert(title: "Clean Compress", message: "No files or folders were found in the selection.")
