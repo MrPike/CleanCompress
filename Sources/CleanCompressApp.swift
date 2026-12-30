@@ -79,13 +79,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    // Finder opens the selection in this app without changing file associations.
-    func application(_ application: NSApplication, open urls: [URL]) {
-        guard !urls.isEmpty, urls.allSatisfy({ $0.isFileURL && $0.path != "/" }) else { return }
-        receivedSelection = true
-        compress(urls)
-    }
-
     // MARK: - Finder service entry point
 
     @objc func cleanCompress(_ pboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>?) {
@@ -100,7 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         compress(urls)
     }
 
-    private static func fileURLs(from pboard: NSPasteboard) -> [URL] {
+    static func fileURLs(from pboard: NSPasteboard) -> [URL] {
         let filenamesType = NSPasteboard.PasteboardType("NSFilenamesPboardType")
         if let paths = pboard.propertyList(forType: filenamesType) as? [String], !paths.isEmpty {
             return paths.map { URL(fileURLWithPath: $0) }

@@ -7,7 +7,7 @@ final class FinderMenu: FIFinderSync {
 
     override init() {
         selection = { FIFinderSyncController.default().selectedItemURLs() }
-        open = { Self.openInApp($0) }
+        open = { Self.invokeService($0) }
         super.init()
         FIFinderSyncController.default().directoryURLs = [URL(fileURLWithPath: "/", isDirectory: true)]
     }
@@ -27,17 +27,19 @@ final class FinderMenu: FIFinderSync {
     }
 
     static func makeMenu(for kind: FIMenuKind, selection: [URL]?) -> NSMenu? {
-        guard kind == .contextualMenuForItems, let selection, !selection.isEmpty,
-              selection.allSatisfy({ $0.isFileURL && $0.path != "/" }) else { return nil }
+        guard kind == .contextualMenuForItems, let selection, paths(for: selection) != nil else { return nil }
         let menu = NSMenu()
-        let item = menu.addItem(withTitle: "Clean Compress", action: #selector(compress(_:)), keyEquivalent: "")
+        let item = menu.addItem(withTitle: serviceName, action: #selector(compress(_:)), keyEquivalent: "")
         item.image = NSImage(systemSymbolName: "doc.zipper", accessibilityDescription: nil)
         return menu
     }
 
-    static func hostURL(for bundle: URL) -> URL {
-        // App.app/Contents/PlugIns/FinderExtension.appex
-        bundle.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    static let serviceName = "Clean Compress"
+    static let filenames = NSPasteboard.PasteboardType("NSFilenamesPboardType")
+
+    static func paths(for urls: [URL]) -> [String]? {
+        guard !urls.isEmpty, urls.allSatisfy({ $0.isFileURL && $0.path.hasPrefix("/") && $0.path != "/" }) else { return nil }
+        return urls.map(\.path)
     }
 
     // Finder invokes actions on its XPC queue. Read the selection before returning.
@@ -46,23 +48,28 @@ final class FinderMenu: FIFinderSync {
         Task { @MainActor [open] in open(urls) }
     }
 
-    @MainActor private static func openInApp(_ urls: [URL]) {
-        let app = Self.hostURL(for: Bundle.main.bundleURL)
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.promptsUserIfNeeded = false
-        configuration.allowsRunningApplicationSubstitution = false
-        configuration.activates = false
-        configuration.addsToRecentItems = false
-        NSWorkspace.shared.open(urls, withApplicationAt: app, configuration: configuration) { _, error in
-            if let error {
-                DispatchQueue.main.async {
-                    let alert = NSAlert(error: error)
-                    alert.messageText = "Could not open Clean Compress"
-                    let failure = error as NSError
-                    alert.informativeText = "\(failure.localizedDescription) (\(failure.domain) \(failure.code))\n\nTry Services → Clean Compress."
-                    alert.runModal()
-                }
-            }
+    @MainActor static func invokeService(
+        _ urls: [URL],
+        perform: (String, NSPasteboard?) -> Bool = NSPerformService
+    ) {
+        guard let paths = paths(for: urls) else { return }
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        // A single property list preserves order, multiple files and embedded newlines.
+        board.declareTypes([filenames], owner: nil)
+        guard board.setPropertyList(paths, forType: filenames) else {
+            report("Could not prepare the Finder selection.")
+            return
         }
+        if !perform(serviceName, board) {
+            report("macOS could not run the Clean Compress service. Check that it is enabled in Keyboard Shortcuts → Services.")
+        }
+    }
+
+    @MainActor private static func report(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = "Clean Compress"
+        alert.informativeText = message
+        alert.runModal()
     }
 }
