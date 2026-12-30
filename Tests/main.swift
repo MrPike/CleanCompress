@@ -1,4 +1,6 @@
 import Foundation
+import FinderSync
+import AppKit
 
 // Standalone test harness for the CleanZip compression engine.
 // Run with: bash Tests/run_tests.sh
@@ -110,6 +112,23 @@ func expectCleanArchive(_ zipURL: URL, topLevel: String, label: String) {
 }
 
 do {
+    _ = NSApplication.shared
+    let example = URL(fileURLWithPath: "/Users/Shared/example")
+    for selection in [[example], [example, example.appendingPathExtension("txt")]] {
+        let menu = FinderMenu.makeMenu(for: .contextualMenuForItems, selection: selection)
+        check(menu?.items.map(\.title) == ["Clean Compress"], "one command for \(selection.count) selected items")
+        check(menu?.items.first?.action == #selector(FinderMenu.compress(_:)), "connect the compression action")
+    }
+    for kind in [FIMenuKind.contextualMenuForContainer, .contextualMenuForSidebar, .toolbarItemMenu] {
+        check(FinderMenu.makeMenu(for: kind, selection: [example]) == nil, "ignore Finder menu \(kind.rawValue)")
+    }
+    for invalid in [nil, [], [URL(fileURLWithPath: "/")], [example, URL(string: "https://example.org")!]] as [[URL]?] {
+        check(FinderMenu.makeMenu(for: .contextualMenuForItems, selection: invalid) == nil, "reject invalid selection")
+    }
+    let host = URL(fileURLWithPath: "/Applications/Clean Compress.app", isDirectory: true)
+    let plugin = host.appendingPathComponent("Contents/PlugIns/FinderExtension.appex", isDirectory: true)
+    check(FinderMenu.hostURL(for: plugin).path == host.path, "open the containing app")
+
     let defaults = ExclusionConfig.defaults().enabledPatterns
     let timer = IdleQuit()
     var quits = 0

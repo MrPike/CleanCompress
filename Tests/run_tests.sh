@@ -10,6 +10,7 @@ trap 'rm -rf "$BUILD"' EXIT
 xcrun -sdk macosx swiftc -swift-version 6 -D TESTING -target "$(uname -m)-apple-macos14.0" \
     -o "$BUILD/cleanzip_tests" \
     Tests/main.swift \
+    FinderExtension/FinderMenu.swift \
     Sources/*.swift \
     -framework Foundation
 
