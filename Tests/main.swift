@@ -139,9 +139,27 @@ do {
     let files = [example, URL(fileURLWithPath: "/Users/Shared/中文 name\nsecond line.txt")]
     check(FinderMenu.paths(for: files) == files.map(\.path), "preserve multiple paths and line breaks")
     check(FinderMenu.paths(for: [example, URL(string: "https://example.org")!]) == nil, "reject mixed input")
+    let registrations = metadata?["CFBundleURLTypes"] as? [[String: Any]]
+    check((registrations?.first?["CFBundleURLSchemes"] as? [String]) == [FinderRequest.scheme], "register Finder launches")
+    let now = Date()
+    let request = FinderRequest(urls: files, now: now)!
+    let data = try PropertyListEncoder().encode(request)
+    check(FinderRequest.identifier(for: request.url) == request.id, "route a Finder launch without opening Settings")
+    check(!request.url.absoluteString.contains("example"), "keep file paths out of the launch URL")
+    check(FinderRequest.decode(data, id: request.id, now: now.addingTimeInterval(5))?.map(\.path) == files.map(\.path),
+          "preserve a selection during a slow launch")
+    check(FinderRequest.decode(data, id: request.id, now: now.addingTimeInterval(61)) == nil, "reject expired selections")
+    check(FinderRequest.decode(data, id: UUID()) == nil, "reject mismatched requests")
+    check(FinderRequest.identifier(for: request.url.appendingPathComponent("extra")) == nil, "reject additional URL components")
+    check(FinderRequest(urls: [URL(fileURLWithPath: "/")]) == nil, "reject the filesystem root")
+    check(FinderRequest(urls: []) == nil, "reject an empty launch request")
+    check(FinderRequest(urls: [request.url]) == nil, "reject non-file selections")
     let probe = NSPasteboard.withUniqueName()
     probe.declareTypes([.string], owner: nil)
     if probe.setString("test", forType: .string) {
+        check(request.publish(), "publish the launch selection")
+        check(FinderRequest.consume(request.id)?.map(\.path) == files.map(\.path), "consume a selection")
+        check(FinderRequest.consume(request.id) == nil, "consume each request only once")
         var delivered = false
         FinderMenu.invokeService(files) { name, board in
             guard let board else { return false }
