@@ -15,7 +15,7 @@ enum CleanZipError: LocalizedError {
 }
 
 enum CleanZip {
-    private static let fm = FileManager.default
+    private static var fm: FileManager { .default }
 
     // Match one name at a time. Only * and ? have special meanings.
     static func matches(_ name: String, pattern: String) -> Bool {

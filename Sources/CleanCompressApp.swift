@@ -11,12 +11,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var progressPanel: NSPanel?
     private var launchedViaService = false
     private var isCompressing = false
+    private var pendingQuit: Task<Void, Never>?
+    private var notifications = 0
 
     static func main() {
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
-        app.run()
+        withExtendedLifetime(delegate) { app.run() }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -57,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Finder service entry point
 
     @objc func cleanCompress(_ pboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>?) {
+        pendingQuit?.cancel()
         launchedViaService = true
         let urls = Self.fileURLs(from: pboard)
         guard !urls.isEmpty else {
@@ -69,23 +72,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private static func fileURLs(from pboard: NSPasteboard) -> [URL] {
         let filenamesType = NSPasteboard.PasteboardType("NSFilenamesPboardType")
-        if let paths = pboard.propertyList(forType: filenamesType) as? [String] {
+        if let paths = pboard.propertyList(forType: filenamesType) as? [String], !paths.isEmpty {
             return paths.map { URL(fileURLWithPath: $0) }
         }
         if let objects = pboard.readObjects(forClasses: [NSURL.self], options: nil) {
             let urls = objects.compactMap { ($0 as? NSURL) as URL? }
-            if !urls.isEmpty { return urls }
+            if !urls.isEmpty { return urls.allSatisfy(\.isFileURL) ? urls : [] }
         }
         // Modern file services may deliver the selection as plain-text paths
         // (Terminal's "New Terminal at Folder" reads public.plain-text).
         let textType = NSPasteboard.PasteboardType("public.plain-text")
         if let text = pboard.string(forType: textType) {
-            let urls = text.split(separator: "\n")
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-                .filter { !$0.isEmpty }
-                .map { URL(fileURLWithPath: $0) }
-            let existing = urls.filter { FileManager.default.fileExists(atPath: $0.path) }
-            if !existing.isEmpty { return existing }
+            let paths = text.split(whereSeparator: \.isNewline)
+            guard paths.allSatisfy({ $0.hasPrefix("/") }) else { return [] }
+            return paths.map { URL(fileURLWithPath: String($0)) }
         }
         return []
     }
@@ -97,6 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showAlert(title: "Clean Compress", message: "A compression is already in progress.")
             return
         }
+        pendingQuit?.cancel()
         let patterns: [String]
         do {
             try settings?.flush()
@@ -117,8 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 switch result {
                 case .success(let zipURL):
                     NSWorkspace.shared.activateFileViewerSelecting([zipURL])
-                    self.notify(body: "Created \(zipURL.lastPathComponent) — Mac junk excluded.")
-                    self.quitIfHeadless(delay: 1.5)
+                    self.notify(body: "Created \(zipURL.lastPathComponent)")
                 case .failure(let error):
                     self.showAlert(title: "Clean Compress failed", message: error.localizedDescription)
                     self.quitIfHeadless(delay: 0.5)
@@ -130,6 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Settings window
 
     func showSettings() {
+        pendingQuit?.cancel()
         if settingsWindow == nil {
             let store = SettingsStore()
             settings = store
@@ -194,30 +195,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func notify(body: String) {
-        let center = UNUserNotificationCenter.current()
-        center.getNotificationSettings { settings in
-            switch settings.authorizationStatus {
-            case .authorized, .provisional, .ephemeral:
-                let content = UNMutableNotificationContent()
-                content.title = "Clean Compress"
-                content.body = body
-                content.sound = .default
-                center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+        notifications += 1
+        Task {
+            await Self.postNotification(body)
+            notifications -= 1
+            quitIfHeadless(delay: 1.5)
+        }
+    }
+
+    private nonisolated static func postNotification(_ body: String) async {
+        let centre = UNUserNotificationCenter.current()
+        do {
+            switch await centre.notificationSettings().authorizationStatus {
             case .notDetermined:
-                center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
-            default:
+                guard try await centre.requestAuthorization(options: [.alert, .sound]) else { return }
+            case .authorized, .provisional, .ephemeral:
                 break
+            default:
+                return
             }
+            let content = UNMutableNotificationContent()
+            content.title = "Clean Compress"
+            content.body = body
+            content.sound = .default
+            try await centre.add(UNNotificationRequest(identifier: UUID().uuidString,
+                                                      content: content, trigger: nil))
+        } catch {
+            NSLog("Could not post notification: %@", error.localizedDescription)
         }
     }
 
     private func quitIfHeadless(delay: TimeInterval) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self = self else { return }
-            let settingsVisible = self.settingsWindow?.isVisible ?? false
-            if !settingsVisible {
-                NSApp.terminate(nil)
-            }
+        pendingQuit?.cancel()
+        pendingQuit = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .seconds(delay))
+            } catch { return }
+            guard let self, !isCompressing, notifications == 0,
+                  settingsWindow?.isVisible != true else { return }
+            NSApp.terminate(nil)
         }
     }
 }
