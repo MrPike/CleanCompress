@@ -27,16 +27,22 @@ archive.
 
 1. Build the app (see below) or use a prebuilt `CleanCompress.app`.
 2. Copy `CleanCompress.app` to `/Applications` (or `~/Applications`).
-3. Launch it once — this registers the Finder service. You can quit it after;
-   the menu item works whether or not the app is running (macOS launches it on
-   demand when you use the menu item).
-4. Right-click a file or folder in Finder → **Clean Compress**.
+3. Open the app and choose **Enable Finder menu…**. In System Settings,
+   enable **Clean Compress** under Finder extensions. Return to the app
+   to check that it shows **Finder menu enabled**.
+4. Right-click a selection in Finder and choose **Clean Compress**. Finder
+   controls placement. Where the extension is unavailable, including some
+   cloud folders, use **Services → Clean Compress**.
+
+The extension adds one command for selected items. It adds no toolbar button,
+sidebar item or badges. Disable it in System Settings to use only the Service.
+Both routes launch the app on demand.
 
 The bundle ID is `im.pike.cleancompress`. When upgrading from an earlier build,
 replace the old app and launch the new copy once. The settings path is unchanged.
 macOS may ask for notification permission again.
 
-If the menu item doesn't appear, log out and back in once (macOS caches the
+If the fallback Service doesn't appear, log out and back in once (macOS caches the
 Services registry), or re-register manually:
 
 ```
@@ -52,7 +58,8 @@ Services registry), or re-register manually:
   directly; output: `./CleanCompress.app`)
 
 The app is signed ad-hoc ("Sign to Run Locally") — fine for personal use on
-your own Mac. To distribute it, sign with your own Developer ID.
+your own Mac. For direct distribution, sign the extension and then the app
+with your Developer ID, enable the hardened runtime and notarise the release.
 
 ## Tests
 
@@ -61,7 +68,9 @@ contents, byte-for-byte extraction, unusual names, symlinks, missing and
 unreadable files, exclusions, duplicate names, large selections, settings
 persistence and delayed termination. Run it as a regular user.
 
-For a manual Finder check, compress a folder, then start a second compression
+For a manual Finder check, enable the extension, quit the app and right-click
+a folder. Check that Clean Compress appears directly for the selection and
+that the background and toolbar are unchanged. Compress the folder, then start a second compression
 immediately. Confirm both archives open, Finder reveals each result and the app
 stays open until the second job finishes. On first use, allow notifications
 and check the first completion message arrives.
@@ -86,7 +95,11 @@ Restore Defaults.
 
 ## How it works
 
-The app declares a macOS **Service** (`NSServices` in `Resources/Info.plist`)
+The sandboxed Finder Sync extension (`im.pike.cleancompress.finder`) registers
+the filesystem root for menu coverage. It passes selected file URLs to its
+containing app using NSWorkspace. It does not scan directories or compress files.
+
+The app also declares a macOS **Service** (`NSServices` in `Resources/Info.plist`)
 titled "Clean Compress" that accepts file and folder selections
 (`NSSendFileTypes: public.item`). When you pick it in Finder, macOS launches
 the app if needed and hands it the selected paths.
@@ -114,8 +127,9 @@ CleanCompress/
 │   ├── CleanZip.swift           zip engine (exclusions, naming, staging)
 │   ├── ExclusionConfig.swift    pattern list + JSON persistence
 │   └── SettingsView.swift       SwiftUI settings window
+├── FinderExtension/             Finder Sync menu, metadata and entitlements
 ├── Resources/Info.plist         app metadata + NSServices declaration
-├── CleanCompress.xcodeproj/     Xcode project (single app target)
+├── CleanCompress.xcodeproj/     app and Finder extension targets
 ├── build.sh                     swiftc-only build
 └── Tests/                       standalone test harness (run_tests.sh)
 ```
