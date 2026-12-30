@@ -1,0 +1,234 @@
+import Foundation
+
+// Standalone test harness for the CleanZip compression engine.
+// Run with: bash Tests/run_tests.sh
+
+let fm = FileManager.default
+var failures = 0
+var checks = 0
+
+func check(_ condition: Bool, _ label: String) {
+    checks += 1
+    if condition {
+        print("PASS  \(label)")
+    } else {
+        print("FAIL  \(label)")
+        failures += 1
+    }
+}
+
+func isJunkEntry(_ entry: String) -> Bool {
+    let components = entry.split(separator: "/").map(String.init)
+    guard let last = components.last else { return false }
+    if [".DS_Store", "Thumbs.db", ".localized"].contains(last) { return true }
+    if last.hasPrefix("._") { return true }
+    let junkDirs = ["__MACOSX", ".Spotlight-V100", ".Trashes", ".fseventsd"]
+    return components.contains { junkDirs.contains($0) }
+}
+
+func zipEntries(_ zipURL: URL) -> [String] {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/zipinfo")
+    process.arguments = ["-1", zipURL.path]
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    try? process.run()
+    process.waitUntilExit()
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    return String(data: data, encoding: .utf8)?
+        .split(separator: "\n")
+        .map { $0.trimmingCharacters(in: .whitespaces) }
+        .filter { !$0.isEmpty } ?? []
+}
+
+/// Creates a folder tree full of Mac junk plus legit files (some with
+/// tricky names that must NOT be excluded).
+func makeFixture(named name: String = "TestFolder") throws -> (root: URL, folder: URL) {
+    let root = fm.temporaryDirectory.appendingPathComponent("CleanCompressTests-\(UUID().uuidString)")
+    let folder = root.appendingPathComponent(name)
+    let sub = folder.appendingPathComponent("sub")
+    let deep = sub.appendingPathComponent("deep")
+    try fm.createDirectory(at: deep, withIntermediateDirectories: true)
+
+    let junkFiles = [
+        folder.appendingPathComponent(".DS_Store"),
+        folder.appendingPathComponent(".localized"),
+        folder.appendingPathComponent("Thumbs.db"),
+        folder.appendingPathComponent("._keep1.txt"),
+        sub.appendingPathComponent(".DS_Store"),
+        sub.appendingPathComponent("._keep2.txt"),
+        deep.appendingPathComponent(".DS_Store"),
+    ]
+    for file in junkFiles {
+        try Data("junk".utf8).write(to: file)
+    }
+    for dirName in ["__MACOSX", ".Spotlight-V100", ".Trashes", ".fseventsd"] {
+        let dir = folder.appendingPathComponent(dirName)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data("junk".utf8).write(to: dir.appendingPathComponent("junk.txt"))
+    }
+    let nested = sub.appendingPathComponent("__MACOSX")
+    try fm.createDirectory(at: nested, withIntermediateDirectories: true)
+    try Data("junk".utf8).write(to: nested.appendingPathComponent("junk.txt"))
+
+    let keepFiles = [
+        folder.appendingPathComponent("keep1.txt"),
+        folder.appendingPathComponent(".hidden_keep"),
+        folder.appendingPathComponent("normal._file.txt"),
+        folder.appendingPathComponent("foo.DS_Store"),
+        sub.appendingPathComponent("keep2.txt"),
+        deep.appendingPathComponent("keep3.txt"),
+    ]
+    for file in keepFiles {
+        try Data("keep".utf8).write(to: file)
+    }
+    return (root, folder)
+}
+
+func expectCleanArchive(_ zipURL: URL, topLevel: String, label: String) {
+    let entries = zipEntries(zipURL)
+    let expected = [
+        "\(topLevel)/",
+        "\(topLevel)/keep1.txt",
+        "\(topLevel)/.hidden_keep",
+        "\(topLevel)/normal._file.txt",
+        "\(topLevel)/foo.DS_Store",
+        "\(topLevel)/sub/",
+        "\(topLevel)/sub/keep2.txt",
+        "\(topLevel)/sub/deep/",
+        "\(topLevel)/sub/deep/keep3.txt",
+    ]
+    for item in expected {
+        check(entries.contains(item), "\(label): contains \(item)")
+    }
+    for entry in entries {
+        check(!isJunkEntry(entry), "\(label): no junk entry (\(entry))")
+    }
+}
+
+do {
+    let defaults = ExclusionConfig.defaults().enabledPatterns
+
+    // 1. Single folder -> <name>.zip beside the original, junk stripped.
+    do {
+        let (root, folder) = try makeFixture()
+        defer { try? fm.removeItem(at: root) }
+        let zipURL = try CleanZip.createArchive(for: [folder], excludedPatterns: defaults)
+        check(zipURL.lastPathComponent == "TestFolder.zip", "single folder: named TestFolder.zip")
+        check(zipURL.deletingLastPathComponent().path == root.path, "single folder: created beside the original")
+        check(fm.fileExists(atPath: folder.path), "single folder: original left untouched")
+        expectCleanArchive(zipURL, topLevel: "TestFolder", label: "single folder")
+    }
+
+    // 2. Existing archive is never overwritten -> "TestFolder 2.zip".
+    do {
+        let (root, folder) = try makeFixture()
+        defer { try? fm.removeItem(at: root) }
+        _ = try CleanZip.createArchive(for: [folder], excludedPatterns: defaults)
+        let second = try CleanZip.createArchive(for: [folder], excludedPatterns: defaults)
+        check(second.lastPathComponent == "TestFolder 2.zip", "naming: second run produces 'TestFolder 2.zip'")
+    }
+
+    // 3. Multiple items -> single combined Archive.zip with both top-level folders.
+    do {
+        let (root, folderA) = try makeFixture(named: "FolderA")
+        defer { try? fm.removeItem(at: root) }
+        let folderB = root.appendingPathComponent("FolderB")
+        try fm.createDirectory(at: folderB, withIntermediateDirectories: true)
+        try Data("b".utf8).write(to: folderB.appendingPathComponent("b.txt"))
+        try Data("junk".utf8).write(to: folderB.appendingPathComponent(".DS_Store"))
+
+        let zipURL = try CleanZip.createArchive(for: [folderA, folderB], excludedPatterns: defaults)
+        check(zipURL.lastPathComponent == "Archive.zip", "multi-select: named Archive.zip")
+        check(zipURL.deletingLastPathComponent().path == root.path, "multi-select: created in shared parent")
+        let entries = zipEntries(zipURL)
+        check(entries.contains("FolderA/") && entries.contains("FolderB/"), "multi-select: both top-level folders present")
+        check(entries.contains("FolderA/keep1.txt"), "multi-select: contains FolderA contents")
+        check(entries.contains("FolderB/b.txt"), "multi-select: contains FolderB contents")
+        for entry in entries {
+            check(!isJunkEntry(entry), "multi-select: no junk entry (\(entry))")
+        }
+    }
+
+    // 4. Custom patterns: a removed default (.DS_Store) is kept; an added
+    //    pattern (*.log) is excluded; other defaults still apply.
+    do {
+        let (root, folder) = try makeFixture()
+        defer { try? fm.removeItem(at: root) }
+        try Data("log".utf8).write(to: folder.appendingPathComponent("debug.log"))
+        try Data("log".utf8).write(to: folder.appendingPathComponent("sub").appendingPathComponent("trace.log"))
+
+        var custom = ExclusionConfig.defaults()
+        custom.patterns.removeAll { $0.value == ".DS_Store" }
+        custom.patterns.append(ExclusionConfig.Pattern(value: "*.log"))
+
+        let zipURL = try CleanZip.createArchive(for: [folder], excludedPatterns: custom.enabledPatterns)
+        let entries = zipEntries(zipURL)
+        check(entries.contains("TestFolder/.DS_Store"), "custom: removed default .DS_Store is now included")
+        check(entries.contains("TestFolder/sub/.DS_Store"), "custom: nested .DS_Store included too")
+        check(!entries.contains("TestFolder/debug.log"), "custom: added *.log excludes debug.log")
+        check(!entries.contains("TestFolder/sub/trace.log"), "custom: added *.log excludes nested trace.log")
+        check(entries.contains("TestFolder/keep1.txt"), "custom: legit files still included")
+        check(!entries.contains { $0.contains("__MACOSX") }, "custom: __MACOSX still excluded")
+        check(!entries.contains { $0.split(separator: "/").last?.hasPrefix("._") == true }, "custom: AppleDouble files still excluded")
+    }
+
+    // 5. Single file -> <file>.zip containing just that file.
+    do {
+        let (root, folder) = try makeFixture()
+        defer { try? fm.removeItem(at: root) }
+        let file = folder.appendingPathComponent("keep1.txt")
+        let zipURL = try CleanZip.createArchive(for: [file], excludedPatterns: defaults)
+        check(zipURL.lastPathComponent == "keep1.txt.zip", "single file: named keep1.txt.zip")
+        let entries = zipEntries(zipURL)
+        check(entries == ["keep1.txt"], "single file: archive contains only the file")
+    }
+
+    // 6. Items with different parents -> staged, clean top-level names.
+    do {
+        let rootA = fm.temporaryDirectory.appendingPathComponent("CleanCompressTestsA-\(UUID().uuidString)")
+        let rootB = fm.temporaryDirectory.appendingPathComponent("CleanCompressTestsB-\(UUID().uuidString)")
+        defer {
+            try? fm.removeItem(at: rootA)
+            try? fm.removeItem(at: rootB)
+        }
+        let folderA = rootA.appendingPathComponent("FolderA")
+        let folderB = rootB.appendingPathComponent("FolderB")
+        try fm.createDirectory(at: folderA, withIntermediateDirectories: true)
+        try fm.createDirectory(at: folderB, withIntermediateDirectories: true)
+        try Data("a".utf8).write(to: folderA.appendingPathComponent("a.txt"))
+        try Data("junk".utf8).write(to: folderA.appendingPathComponent(".DS_Store"))
+        try Data("b".utf8).write(to: folderB.appendingPathComponent("b.txt"))
+
+        let zipURL = try CleanZip.createArchive(for: [folderA, folderB], excludedPatterns: defaults)
+        check(zipURL.deletingLastPathComponent().path == rootA.path, "mixed parents: archive in first item's folder")
+        let entries = zipEntries(zipURL)
+        check(entries.contains("FolderA/a.txt"), "mixed parents: FolderA at top level")
+        check(entries.contains("FolderB/b.txt"), "mixed parents: FolderB at top level")
+        check(!entries.contains { $0.contains("CleanCompressTests") || $0.hasPrefix("tmp/") }, "mixed parents: no staging paths leak into archive")
+        check(!entries.contains { isJunkEntry($0) }, "mixed parents: no junk entries")
+    }
+
+    // 7. Empty selection throws.
+    do {
+        var threw = false
+        do {
+            _ = try CleanZip.createArchive(for: [], excludedPatterns: defaults)
+        } catch {
+            threw = true
+        }
+        check(threw, "empty selection: throws an error")
+    }
+} catch {
+    print("HARNESS ERROR: \(error)")
+    failures += 1
+}
+
+print("")
+print("\(checks - failures)/\(checks) checks passed")
+if failures > 0 {
+    print("RESULT: FAILED (\(failures) failures)")
+    exit(1)
+} else {
+    print("RESULT: ALL PASSED")
+}

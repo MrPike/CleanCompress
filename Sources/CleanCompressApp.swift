@@ -1,0 +1,198 @@
+import AppKit
+import SwiftUI
+import Foundation
+import UserNotifications
+
+@main
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var settingsWindow: NSWindow?
+    private var progressPanel: NSPanel?
+    private var launchedViaService = false
+    private var isCompressing = false
+
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.run()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Register this delegate as the provider for the "Clean Compress"
+        // service: the modern servicesProvider property, the legacy port
+        // registration (name must match NSPortName in Info.plist), then
+        // refresh the system services menu.
+        NSApp.servicesProvider = self
+        NSRegisterServicesProvider(self, "CleanCompress")
+        NSUpdateDynamicServices()
+
+        // A Finder service invocation delivers its request immediately after
+        // launch. Only show the settings window for regular (user) launches.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self = self, !self.launchedViaService else { return }
+            self.showSettings()
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showSettings()
+        return true
+    }
+
+    // MARK: - Finder service entry point
+
+    @objc func cleanCompress(_ pboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>?) {
+        launchedViaService = true
+        let urls = Self.fileURLs(from: pboard)
+        guard !urls.isEmpty else {
+            showAlert(title: "Clean Compress", message: "No files or folders were found in the selection.")
+            quitIfHeadless(delay: 0.5)
+            return
+        }
+        compress(urls)
+    }
+
+    private static func fileURLs(from pboard: NSPasteboard) -> [URL] {
+        let filenamesType = NSPasteboard.PasteboardType("NSFilenamesPboardType")
+        if let paths = pboard.propertyList(forType: filenamesType) as? [String] {
+            return paths.map { URL(fileURLWithPath: $0) }
+        }
+        if let objects = pboard.readObjects(forClasses: [NSURL.self], options: nil) {
+            let urls = objects.compactMap { ($0 as? NSURL) as URL? }
+            if !urls.isEmpty { return urls }
+        }
+        // Modern file services may deliver the selection as plain-text paths
+        // (Terminal's "New Terminal at Folder" reads public.plain-text).
+        let textType = NSPasteboard.PasteboardType("public.plain-text")
+        if let text = pboard.string(forType: textType) {
+            let urls = text.split(separator: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+                .map { URL(fileURLWithPath: $0) }
+            let existing = urls.filter { FileManager.default.fileExists(atPath: $0.path) }
+            if !existing.isEmpty { return existing }
+        }
+        return []
+    }
+
+    // MARK: - Compression
+
+    func compress(_ urls: [URL]) {
+        guard !isCompressing else {
+            showAlert(title: "Clean Compress", message: "A compression is already in progress.")
+            return
+        }
+        isCompressing = true
+        let patterns = ExclusionConfig.load().enabledPatterns
+        showProgress()
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = Result { try CleanZip.createArchive(for: urls, excludedPatterns: patterns) }
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.isCompressing = false
+                self.hideProgress()
+                switch result {
+                case .success(let zipURL):
+                    NSWorkspace.shared.activateFileViewerSelecting([zipURL])
+                    self.notify(body: "Created \(zipURL.lastPathComponent) — Mac junk excluded.")
+                    self.quitIfHeadless(delay: 1.5)
+                case .failure(let error):
+                    self.showAlert(title: "Clean Compress failed", message: error.localizedDescription)
+                    self.quitIfHeadless(delay: 0.5)
+                }
+            }
+        }
+    }
+
+    // MARK: - Settings window
+
+    func showSettings() {
+        if settingsWindow == nil {
+            let hosting = NSHostingController(rootView: SettingsView())
+            let window = NSWindow(contentViewController: hosting)
+            window.title = "Clean Compress"
+            // Modern frameless look: traffic lights float over the content,
+            // and the window can be dragged by its background.
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+            window.isMovableByWindowBackground = true
+            window.isReleasedWhenClosed = false
+            window.contentMinSize = NSSize(width: 540, height: 440)
+            window.setContentSize(NSSize(width: 580, height: 500))
+            window.center()
+            settingsWindow = window
+        }
+        settingsWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
+    // MARK: - Progress panel
+
+    private func showProgress() {
+        if progressPanel == nil {
+            let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 280, height: 90),
+                                styleMask: [.titled], backing: .buffered, defer: false)
+            panel.title = "Clean Compress"
+            panel.level = .floating
+
+            let label = NSTextField(labelWithString: "Compressing, excluding Mac junk…")
+            label.frame = NSRect(x: 20, y: 52, width: 240, height: 18)
+            panel.contentView?.addSubview(label)
+
+            let indicator = NSProgressIndicator(frame: NSRect(x: 20, y: 24, width: 240, height: 16))
+            indicator.style = .bar
+            indicator.isIndeterminate = true
+            indicator.controlSize = .small
+            indicator.startAnimation(nil)
+            panel.contentView?.addSubview(indicator)
+
+            panel.center()
+            progressPanel = panel
+        }
+        progressPanel?.orderFrontRegardless()
+    }
+
+    private func hideProgress() {
+        progressPanel?.orderOut(nil)
+    }
+
+    // MARK: - Feedback
+
+    private func showAlert(title: String, message: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
+    }
+
+    private func notify(body: String) {
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { settings in
+            switch settings.authorizationStatus {
+            case .authorized, .provisional, .ephemeral:
+                let content = UNMutableNotificationContent()
+                content.title = "Clean Compress"
+                content.body = body
+                content.sound = .default
+                center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+            case .notDetermined:
+                center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+            default:
+                break
+            }
+        }
+    }
+
+    private func quitIfHeadless(delay: TimeInterval) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self = self else { return }
+            let settingsVisible = self.settingsWindow?.isVisible ?? false
+            if !settingsVisible {
+                NSApp.terminate(nil)
+            }
+        }
+    }
+}

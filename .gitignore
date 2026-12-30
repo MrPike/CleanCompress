@@ -1,0 +1,7 @@
+.git-local/
+*.app/
+build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+.DS_Store
