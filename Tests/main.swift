@@ -1,5 +1,6 @@
 import Foundation
 import FinderSync
+import UniformTypeIdentifiers
 import AppKit
 
 // Standalone test harness for the CleanZip compression engine.
@@ -113,6 +114,27 @@ func expectCleanArchive(_ zipURL: URL, topLevel: String, label: String) {
 
 do {
     _ = NSApplication.shared
+    // Services and direct Finder opens use separate registrations.
+    let plist = URL(fileURLWithPath: "Resources/Info.plist")
+    let metadata = try PropertyListSerialization.propertyList(from: Data(contentsOf: plist), format: nil) as? [String: Any]
+    let documents = metadata?["CFBundleDocumentTypes"] as? [[String: Any]] ?? []
+    let accepted = documents.filter { $0["CFBundleTypeRole"] as? String == "Viewer" }
+        .flatMap { $0["LSItemContentTypes"] as? [String] ?? [] }
+    for type in [UTType.item, .data, .directory, .folder, .package] {
+        check(accepted.contains(type.identifier), "declare Finder input \(type.identifier)")
+    }
+    if UTType.data.supertypes.isEmpty {
+        print("SKIP  Launch Services type hierarchy unavailable")
+    } else {
+        let types = accepted.compactMap { UTType($0) }
+        for type in [UTType.plainText, .zip, .image] {
+            check(types.contains { type.conforms(to: $0) }, "accept Finder input \(type.identifier)")
+        }
+    }
+    check(!documents.isEmpty && documents.allSatisfy { $0["LSHandlerRank"] as? String == "None" },
+          "avoid claiming default file associations")
+    check(metadata?["NSServices"] != nil, "retain the Services fallback")
+
     let example = URL(fileURLWithPath: "/Users/Shared/example")
     for selection in [[example], [example, example.appendingPathExtension("txt")]] {
         let menu = FinderMenu.makeMenu(for: .contextualMenuForItems, selection: selection)
