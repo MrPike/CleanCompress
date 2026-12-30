@@ -12,6 +12,8 @@
 		CC0000000000000000000031 /* CleanZip.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0000000000000000000021 /* CleanZip.swift */; };
 		CC0000000000000000000032 /* ExclusionConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0000000000000000000022 /* ExclusionConfig.swift */; };
 		CC0000000000000000000033 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0000000000000000000023 /* SettingsView.swift */; };
+		FE0000000000000000000006 /* FinderMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE0000000000000000000002; };
+		FE0000000000000000000007 /* FinderExtension.appex in Embed Extensions */ = {isa = PBXBuildFile; fileRef = FE0000000000000000000001; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -22,6 +24,10 @@
 		CC0000000000000000000022 /* ExclusionConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExclusionConfig.swift; sourceTree = "<group>"; };
 		CC0000000000000000000023 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		CC0000000000000000000024 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		FE0000000000000000000001 /* FinderExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = FinderExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		FE0000000000000000000002 /* FinderMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinderMenu.swift; sourceTree = "<group>"; };
+		FE0000000000000000000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		FE0000000000000000000004 /* FinderExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FinderExtension.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -34,11 +40,32 @@
 		};
 /* End PBXFrameworksBuildPhase section */
 
+/* Begin PBXCopyFilesBuildPhase section */
+		FE0000000000000000000009 /* Embed Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (FE0000000000000000000007,);
+			name = "Embed Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXContainerItemProxy section */
+		FE0000000000000000000010 = {isa = PBXContainerItemProxy; containerPortal = CC0000000000000000000001; proxyType = 1; remoteGlobalIDString = FE0000000000000000000012; remoteInfo = FinderExtension; };
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXTargetDependency section */
+		FE0000000000000000000011 = {isa = PBXTargetDependency; target = FE0000000000000000000012; targetProxy = FE0000000000000000000010; };
+/* End PBXTargetDependency section */
+
 /* Begin PBXGroup section */
 		CC0000000000000000000010 = {
 			isa = PBXGroup;
 			children = (
 				CC0000000000000000000011 /* Sources */,
+				FE0000000000000000000005 /* FinderExtension */,
 				CC0000000000000000000012 /* Resources */,
 				CC0000000000000000000013 /* Products */,
 			);
@@ -68,8 +95,15 @@
 			isa = PBXGroup;
 			children = (
 				CC0000000000000000000003 /* CleanCompress.app */,
+				FE0000000000000000000001 /* FinderExtension.appex */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		FE0000000000000000000005 /* FinderExtension */ = {
+			isa = PBXGroup;
+			children = (FE0000000000000000000002, FE0000000000000000000003, FE0000000000000000000004,);
+			path = FinderExtension;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -82,15 +116,28 @@
 				CC0000000000000000000040 /* Sources */,
 				CC0000000000000000000041 /* Frameworks */,
 				CC0000000000000000000042 /* Resources */,
+				FE0000000000000000000009 /* Embed Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				FE0000000000000000000011,
 			);
 			name = CleanCompress;
 			productName = CleanCompress;
 			productReference = CC0000000000000000000003 /* CleanCompress.app */;
 			productType = "com.apple.product-type.application";
+		};
+		FE0000000000000000000012 /* FinderExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = FE0000000000000000000013;
+			buildPhases = (FE0000000000000000000008,);
+			buildRules = ();
+			dependencies = ();
+			name = FinderExtension;
+			productName = FinderExtension;
+			productReference = FE0000000000000000000001;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -119,6 +166,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				FE0000000000000000000012 /* FinderExtension */,
 				CC0000000000000000000002 /* CleanCompress */,
 			);
 		};
@@ -147,6 +195,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		FE0000000000000000000008 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (FE0000000000000000000006,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
@@ -229,6 +278,38 @@
 			};
 			name = Release;
 		};
+		FE0000000000000000000014 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = FinderExtension/FinderExtension.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = FinderExtension/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = im.pike.cleancompress.finder;
+				PRODUCT_NAME = FinderExtension;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		FE0000000000000000000015 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = FinderExtension/FinderExtension.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = FinderExtension/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = im.pike.cleancompress.finder;
+				PRODUCT_NAME = FinderExtension;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -250,6 +331,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		FE0000000000000000000013 = {isa = XCConfigurationList; buildConfigurations = (FE0000000000000000000014, FE0000000000000000000015,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 /* End XCConfigurationList section */
 	};
 	rootObject = CC0000000000000000000001 /* Project object */;
