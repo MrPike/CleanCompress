@@ -1,6 +1,5 @@
 import Foundation
 import FinderSync
-import UniformTypeIdentifiers
 import AppKit
 
 // Standalone test harness for the CleanZip compression engine.
@@ -114,26 +113,16 @@ func expectCleanArchive(_ zipURL: URL, topLevel: String, label: String) {
 
 do {
     _ = NSApplication.shared
-    // Services and direct Finder opens use separate registrations.
     let plist = URL(fileURLWithPath: "Resources/Info.plist")
     let metadata = try PropertyListSerialization.propertyList(from: Data(contentsOf: plist), format: nil) as? [String: Any]
-    let documents = metadata?["CFBundleDocumentTypes"] as? [[String: Any]] ?? []
-    let accepted = documents.filter { $0["CFBundleTypeRole"] as? String == "Viewer" }
-        .flatMap { $0["LSItemContentTypes"] as? [String] ?? [] }
-    for type in [UTType.item, .data, .directory, .folder, .package] {
-        check(accepted.contains(type.identifier), "declare Finder input \(type.identifier)")
-    }
-    if UTType.data.supertypes.isEmpty {
-        print("SKIP  Launch Services type hierarchy unavailable")
-    } else {
-        let types = accepted.compactMap { UTType($0) }
-        for type in [UTType.plainText, .zip, .image] {
-            check(types.contains { type.conforms(to: $0) }, "accept Finder input \(type.identifier)")
-        }
-    }
-    check(!documents.isEmpty && documents.allSatisfy { $0["LSHandlerRank"] as? String == "None" },
-          "avoid claiming default file associations")
-    check(metadata?["NSServices"] != nil, "retain the Services fallback")
+    let services = metadata?["NSServices"] as? [[String: Any]]
+    let service = services?.first
+    let title = (service?["NSMenuItem"] as? [String: String])?["default"]
+    check(title == FinderMenu.serviceName, "invoke the registered Service by name")
+    check((service?["NSSendTypes"] as? [String])?.contains(FinderMenu.filenames.rawValue) == true,
+          "register the Finder selection type")
+    check(metadata?["CFBundleDocumentTypes"] == nil, "do not register document associations")
+    check(service?["NSMessage"] as? String == "cleanCompress", "use the compression handler")
 
     let example = URL(fileURLWithPath: "/Users/Shared/example")
     for selection in [[example], [example, example.appendingPathExtension("txt")]] {
@@ -147,9 +136,26 @@ do {
     for invalid in [nil, [], [URL(fileURLWithPath: "/")], [example, URL(string: "https://example.org")!]] as [[URL]?] {
         check(FinderMenu.makeMenu(for: .contextualMenuForItems, selection: invalid) == nil, "reject invalid selection")
     }
-    let host = URL(fileURLWithPath: "/Applications/Clean Compress.app", isDirectory: true)
-    let plugin = host.appendingPathComponent("Contents/PlugIns/FinderExtension.appex", isDirectory: true)
-    check(FinderMenu.hostURL(for: plugin).path == host.path, "open the containing app")
+    let files = [example, URL(fileURLWithPath: "/Users/Shared/中文 name\nsecond line.txt")]
+    check(FinderMenu.paths(for: files) == files.map(\.path), "preserve multiple paths and line breaks")
+    check(FinderMenu.paths(for: [example, URL(string: "https://example.org")!]) == nil, "reject mixed input")
+    let probe = NSPasteboard.withUniqueName()
+    probe.declareTypes([.string], owner: nil)
+    if probe.setString("test", forType: .string) {
+        var delivered = false
+        FinderMenu.invokeService(files) { name, board in
+            guard let board else { return false }
+            check(board.name != NSPasteboard.Name.general, "leave the clipboard alone")
+            check(name == title, "invoke the registered service")
+            check(AppDelegate.fileURLs(from: board).map(\.path) == files.map(\.path), "read the full Finder selection")
+            delivered = true
+            return true
+        }
+        check(delivered, "deliver the Finder selection")
+    } else {
+        print("SKIP  Pasteboard server unavailable")
+    }
+    probe.releaseGlobally()
 
     // Exercise the Objective-C entry point on a worker, as Finder does.
     let received = await withCheckedContinuation { (result: CheckedContinuation<[URL], Never>) in
