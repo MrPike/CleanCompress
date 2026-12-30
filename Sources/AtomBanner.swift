@@ -18,8 +18,8 @@ struct AtomBanner: View {
         let isDark = colorScheme == .dark
 
         let cell: CGFloat = 6
-        let edge = w - 22
-        let solid = edge - 124
+        let edge = max(0, w - 22)
+        let solid = edge - 114
         let start = min(185, solid - 192)
         var rng = SeededRandom(seed: 0x9E3779B97F4A7C15)
         let bounds = CGRect(x: 0, y: 10, width: edge, height: h - 20)
@@ -34,15 +34,15 @@ struct AtomBanner: View {
             for row in -8...8 {
                 let y = h / 2 + CGFloat(row) * cell
                 let jitter = (1 - order) * cell * 0.68
-                let px = x + (rng.next() * 2 - 1) * jitter
+                let px = x + (rng.next() * 2 - 1) * jitter + (row.isMultiple(of: 2) ? 0 : 1.8)
                 let py = y + (rng.next() * 2 - 1) * jitter
                 let variation = rng.next()
                 // Leave room for the title, with wisps above and below it.
                 let fringe = smoothstep(20, 48, abs(py - h / 2))
                 let clearance = max(fringe, smoothstep(218, 295, px))
-                let density = 0.045 + 0.955 * order
+                let density = 0.06 + 0.94 * smoothstep(0, 0.94, t)
                 guard rng.next() < density * clearance else { continue }
-                let radius = 1.35 + 3.08 * t + (variation - 0.5) * (1 - order) * 1.5
+                let radius = 1.6 + 2.85 * t * t + (variation - 0.5) * (1 - t) * 1.6
                 let alpha = 0.26 + 0.74 * smoothstep(0, 0.9, t)
                 let rect = CGRect(x: px - radius, y: py - radius,
                                   width: 2 * radius, height: 2 * radius)
